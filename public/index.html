@@ -1943,9 +1943,22 @@ async function carregarLogbook() {
 
 // SALVAR OCORRÊNCIA
 async function salvarLogbook() {
-  const recep = document.getElementById('logbook-recep').value.trim();
-  const texto = document.getElementById('logbook-texto').value.trim();
+  // Busca a caixinha do Nome/Responsável (tenta os IDs mais prováveis)
+  const campoNome = document.getElementById('logbook-recep') || 
+                    document.getElementById('logbook-nome') || 
+                    document.getElementById('logbook-responsavel');
+                    
+  const campoTexto = document.getElementById('logbook-texto') || 
+                     document.getElementById('logbook-ocorrencia');
+
+  const recep = campoNome ? campoNome.value.trim() : '';
+  const texto = campoTexto ? campoTexto.value.trim() : '';
   const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
+
+  if (!recep) {
+    alert('Por favor, informe o seu Nome / Responsável.');
+    return;
+  }
 
   if (!texto) {
     alert('Por favor, descreva a ocorrência.');
@@ -1960,7 +1973,8 @@ async function salvarLogbook() {
         'x-user-email': emailHotel
       },
       body: JSON.stringify({
-        recepconista: recep || 'Recepção',
+        responsavel: recep,      // Envia o nome digitado na propriedade correta
+        recepcionista: recep,    // Envia também nesta chave por compatibilidade com a API
         ocorrencia: texto
       })
     });
@@ -1968,9 +1982,11 @@ async function salvarLogbook() {
     const json = await resp.json();
 
     if (json.success) {
-      document.getElementById('logbook-texto').value = '';
+      if (campoTexto) campoTexto.value = '';
       alert('Ocorrência registrada com sucesso!');
-      carregarLogbook(); // Atualiza a lista automaticamente
+      if (typeof carregarLogbook === 'function') {
+        carregarLogbook(); // Atualiza o histórico na tela
+      }
     } else {
       alert('Erro ao salvar: ' + (json.error || 'Tente novamente'));
     }
@@ -1981,4 +1997,4 @@ async function salvarLogbook() {
 </script>
 
 </body>
-</html>  
+</html>
