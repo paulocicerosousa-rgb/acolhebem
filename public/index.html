@@ -740,7 +740,138 @@ tr:hover td{background:#fafafa}
       <div class="loading"><i class="ti ti-fingerprint"></i>Em construção — em breve disponível!</div>
     </div>
   </div>
+<!-- ===== SNACKS / FRIGOBAR ===== -->
+<div class="page" id="page-snacks">
+  <div class="topbar">
+    <div>
+      <div class="topbar-title">Snacks & Frigobar</div>
+      <div class="topbar-sub">Estoque da cozinha, vendas aos hóspedes e relatórios</div>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn btn-secondary" onclick="alternarAbaSnacks('aba-venda')">🛒 Venda Recepção</button>
+      <button class="btn btn-secondary" onclick="alternarAbaSnacks('aba-estoque')">📦 Estoque (Cozinha)</button>
+      <button class="btn btn-secondary" onclick="alternarAbaSnacks('aba-relatorios')">📊 Relatórios</button>
+    </div>
+  </div>
 
+  <div class="content">
+    <!-- ABA 1: VENDA NA RECEPÇÃO -->
+    <div id="aba-venda" class="aba-snacks">
+      <div class="card" style="margin-bottom:16px;">
+        <h3 style="margin-top:0;">Registrar Venda para Hóspede</h3>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-top:12px;">
+          <div>
+            <label><b>Hóspede / Quarto (Reserva Ativa)</b></label>
+            <select id="snackReservaSelect" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+              <option value="">Carregando reservas...</option>
+            </select>
+          </div>
+          <div>
+            <label><b>Produto</b></label>
+            <select id="snackProdutoSelect" onchange="atualizarResumoVendaSnack()" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+              <option value="">Carregando produtos...</option>
+            </select>
+          </div>
+          <div>
+            <label><b>Quantidade</b></label>
+            <input type="number" id="snackQtd" min="1" value="1" oninput="atualizarResumoVendaSnack()" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+          </div>
+          <div>
+            <label><b>Quando vai pagar?</b></label>
+            <select id="snackStatusPgto" onchange="atualizarCampoFormaPgto()" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+              <option value="Pendente / Check-out">Pendente (Cobrar no Check-out)</option>
+              <option value="Pago na Hora">Pago na Hora</option>
+            </select>
+          </div>
+          <div id="boxFormaPgtoHora" style="display:none;">
+            <label><b>Forma de Pagamento (na hora)</b></label>
+            <select id="snackFormaPgto" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+              <option value="PIX">PIX</option>
+              <option value="Dinheiro">Dinheiro</option>
+              <option value="Cartão">Cartão</option>
+            </select>
+          </div>
+          <div>
+            <label><b>Responsável (Recepção)</b></label>
+            <input type="text" id="snackResponsavel" placeholder="Ex: Ana" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+          </div>
+        </div>
+
+        <div style="margin-top:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+          <div id="snackResumoValor" style="font-size:15px; font-weight:600;">Total da venda: R$ 0,00</div>
+          <button class="btn btn-primary" onclick="registrarVendaSnack()">✅ Confirmar Venda</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Últimas Vendas Lançadas</h3>
+        <div id="listaVendasSnacks">Carregando vendas...</div>
+      </div>
+    </div>
+
+    <!-- ABA 2: GERENTE DA COZINHA (PRODUTOS E ESTOQUE) -->
+    <div id="aba-estoque" class="aba-snacks" style="display:none;">
+      <div class="card" style="margin-bottom:16px;">
+        <h3 style="margin-top:0;">Cadastrar / Repor Produto (Gerente da Cozinha)</h3>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-top:12px;">
+          <div>
+            <label><b>Categoria</b></label>
+            <select id="prodCategoria" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+              <option value="Bebidas">Bebidas</option>
+              <option value="Snacks">Snacks</option>
+            </select>
+          </div>
+          <div>
+            <label><b>Nome do Produto</b></label>
+            <input type="text" id="prodNome" placeholder="Ex: Água Mineral" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+          </div>
+          <div>
+            <label><b>Preço Unitário (R$)</b></label>
+            <input type="number" step="0.01" id="prodPreco" placeholder="Ex: 3.00" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+          </div>
+          <div>
+            <label><b>Quantidade Comprada (Estoque)</b></label>
+            <input type="number" id="prodEstoque" placeholder="Ex: 50" style="width:100%; padding:8px; margin-top:4px; border:1px solid var(--border); border-radius:6px;">
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <button class="btn btn-primary" onclick="salvarProdutoSnack()">💾 Salvar / Somar no Estoque</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Controle de Estoque Atual</h3>
+        <div id="tabelaEstoqueSnacks">Carregando estoque...</div>
+      </div>
+    </div>
+
+    <!-- ABA 3: RELATÓRIOS (DIÁRIO, SEMANAL E MENSAL) -->
+    <div id="aba-relatorios" class="aba-snacks" style="display:none;">
+      <div class="cards-grid cards-3" style="margin-bottom:16px;">
+        <div class="card card-green">
+          <div class="card-label">Vendas Hoje (Diário)</div>
+          <div class="card-val" id="relSnackHoje">R$ 0,00</div>
+          <div class="card-sub" id="relSnackHojeDetalhe">Pago na hora vs. Pendente</div>
+        </div>
+        <div class="card card-orange">
+          <div class="card-label">Últimos 7 Dias (Semanal)</div>
+          <div class="card-val" id="relSnackSemana">R$ 0,00</div>
+          <div class="card-sub">Acumulado semanal</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Mês Atual (Mensal)</div>
+          <div class="card-val" id="relSnackMes">R$ 0,00</div>
+          <div class="card-sub">Acumulado do mês</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Consumo por Produto</h3>
+        <div id="relSnackProdutos">Carregando relatório...</div>
+      </div>
+    </div>
+  </div>
+</div>
 </div><!-- /main -->
 
 <!-- MODAL -->
@@ -782,6 +913,7 @@ function showPage(id) {
     carregarHospedes();
   }
   if (id === 'relatorios') carregarRelatorios();
+  if (id === 'snacks') { carregarModuloSnacks(); }
 }
 // ===== UTILS =====
 function hoje() {
@@ -1999,5 +2131,264 @@ async function salvarLogbook() {
 }
 </script>
 
+  <script>
+let snacksProdutosCache = [];
+let snacksVendasCache = [];
+
+function alternarAbaSnacks(abaId) {
+  document.querySelectorAll('.aba-snacks').forEach(el => el.style.display = 'none');
+  const alvo = document.getElementById(abaId);
+  if (alvo) alvo.style.display = 'block';
+  if (abaId === 'aba-relatorios') renderRelatoriosSnacks();
+}
+
+function atualizarCampoFormaPgto() {
+  const status = document.getElementById('snackStatusPgto').value;
+  document.getElementById('boxFormaPgtoHora').style.display = (status === 'Pago na Hora') ? 'block' : 'none';
+}
+
+function atualizarResumoVendaSnack() {
+  const prodNome = document.getElementById('snackProdutoSelect').value;
+  const qtd = parseInt(document.getElementById('snackQtd').value) || 0;
+  const prod = snacksProdutosCache.find(p => p.nome === prodNome);
+  const preco = prod ? (parseFloat(prod.preco) || 0) : 0;
+  const total = preco * qtd;
+  document.getElementById('snackResumoValor').textContent =
+    `Preço unit.: R$ ${preco.toFixed(2)} | Total da venda: R$ ${total.toFixed(2)}`;
+}
+
+async function carregarModuloSnacks() {
+  const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
+  const headers = { 'x-user-email': emailHotel };
+
+  try {
+    const [respProd, respVendas, respRes] = await Promise.all([
+      fetch(API + '/api/snacks?tipo=produtos', { headers }).then(r => r.json()),
+      fetch(API + '/api/snacks?tipo=vendas', { headers }).then(r => r.json()),
+      fetch(API + '/api/reservas', { headers }).then(r => r.json())
+    ]);
+
+    snacksProdutosCache = (respProd && respProd.data) ? respProd.data : [];
+    snacksVendasCache = (respVendas && respVendas.data) ? respVendas.data : [];
+    const reservas = (respRes && respRes.data) ? respRes.data : [];
+
+    const selRes = document.getElementById('snackReservaSelect');
+    const ativas = reservas.filter(r => String(r.status || '').toLowerCase() !== 'cancelada' && String(r.status || '').toLowerCase() !== 'expirado');
+    selRes.innerHTML = '<option value="">Selecione o hóspede / quarto...</option>' +
+      ativas.map(r => `<option value="${r.id}|${r.hospede} - Quarto ${r.quarto}">${r.hospede} (Quarto ${r.quarto}) - ${r.status}</option>`).join('');
+
+    const selProd = document.getElementById('snackProdutoSelect');
+    selProd.innerHTML = '<option value="">Selecione o produto...</option>' +
+      snacksProdutosCache.map(p => {
+        const est = parseInt(p.estoqueAtual) || 0;
+        return `<option value="${p.nome}" ${est <= 0 ? 'disabled' : ''}>${p.nome} — R$ ${(parseFloat(p.preco) || 0).toFixed(2)} (Estoque: ${est})</option>`;
+      }).join('');
+
+    atualizarResumoVendaSnack();
+    renderTabelaEstoqueSnacks();
+    renderListaVendasSnacks();
+    renderRelatoriosSnacks();
+  } catch (e) {
+    console.error('Erro ao carregar módulo de snacks:', e);
+  }
+}
+
+function renderTabelaEstoqueSnacks() {
+  const el = document.getElementById('tabelaEstoqueSnacks');
+  if (!snacksProdutosCache.length) {
+    el.innerHTML = '<p>Nenhum produto cadastrado ainda.</p>';
+    return;
+  }
+  el.innerHTML = `
+    <table class="table" style="width:100%; border-collapse:collapse;">
+      <thead>
+        <tr>
+          <th style="text-align:left; padding:8px;">Categoria</th>
+          <th style="text-align:left; padding:8px;">Produto</th>
+          <th style="text-align:left; padding:8px;">Preço</th>
+          <th style="text-align:left; padding:8px;">Comprado</th>
+          <th style="text-align:left; padding:8px;">Vendido</th>
+          <th style="text-align:left; padding:8px;">Estoque Atual</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${snacksProdutosCache.map(p => {
+          const est = parseInt(p.estoqueAtual) || 0;
+          const corEst = est < 5 ? 'color:#c62828; font-weight:700;' : 'color:#2e7d32; font-weight:700;';
+          return `
+            <tr style="border-top:1px solid #eee;">
+              <td style="padding:8px;">${p.categoria || ''}</td>
+              <td style="padding:8px;"><b>${p.nome}</b></td>
+              <td style="padding:8px;">R$ ${(parseFloat(p.preco) || 0).toFixed(2)}</td>
+              <td style="padding:8px;">${p.estoqueInicial || 0}</td>
+              <td style="padding:8px;">${p.vendidos || 0}</td>
+              <td style="padding:8px; ${corEst}">${est}</td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function renderListaVendasSnacks() {
+  const el = document.getElementById('listaVendasSnacks');
+  if (!snacksVendasCache.length) {
+    el.innerHTML = '<p>Nenhuma venda registrada ainda.</p>';
+    return;
+  }
+  el.innerHTML = `
+    <table class="table" style="width:100%; border-collapse:collapse;">
+      <thead>
+        <tr>
+          <th style="text-align:left; padding:8px;">Data/Hora</th>
+          <th style="text-align:left; padding:8px;">Hóspede/Quarto</th>
+          <th style="text-align:left; padding:8px;">Produto</th>
+          <th style="text-align:left; padding:8px;">Qtd</th>
+          <th style="text-align:left; padding:8px;">Total</th>
+          <th style="text-align:left; padding:8px;">Situação</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${snacksVendasCache.slice().reverse().slice(0, 30).map(v => {
+          const pago = String(v.statusPagamento || '').toLowerCase().includes('pago');
+          const badge = pago
+            ? `<span style="color:#155724; background:#d4edda; padding:3px 8px; border-radius:12px; font-size:12px;">✅ ${v.statusPagamento}</span>`
+            : `<span style="color:#856404; background:#fff3cd; padding:3px 8px; border-radius:12px; font-size:12px;">⏳ ${v.statusPagamento}</span>`;
+          return `
+            <tr style="border-top:1px solid #eee;">
+              <td style="padding:8px;">${v.dataHora || ''}</td>
+              <td style="padding:8px;">${v.hospedeQuarto || ''}</td>
+              <td style="padding:8px;">${v.produto || ''}</td>
+              <td style="padding:8px;">${v.quantidade || 0}</td>
+              <td style="padding:8px;"><b>R$ ${(parseFloat(v.valorTotal) || 0).toFixed(2)}</b></td>
+              <td style="padding:8px;">${badge}</td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+async function salvarProdutoSnack() {
+  const categoria = document.getElementById('prodCategoria').value;
+  const nome = document.getElementById('prodNome').value.trim();
+  const preco = parseFloat(document.getElementById('prodPreco').value);
+  const estoqueComprado = parseInt(document.getElementById('prodEstoque').value) || 0;
+  const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
+
+  if (!nome || isNaN(preco)) {
+    alert('Preencha o nome e o preço unitário do produto.');
+    return;
+  }
+
+  const resp = await fetch(API + '/api/snacks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-user-email': emailHotel },
+    body: JSON.stringify({ acao: 'salvar_produto', categoria, nome, preco, estoqueComprado })
+  });
+  const json = await resp.json();
+  if (json.success) {
+    alert('Produto/estoque salvo com sucesso!');
+    document.getElementById('prodNome').value = '';
+    document.getElementById('prodPreco').value = '';
+    document.getElementById('prodEstoque').value = '';
+    carregarModuloSnacks();
+  } else {
+    alert('Erro: ' + (json.error || 'Não foi possível salvar'));
+  }
+}
+
+async function registrarVendaSnack() {
+  const resVal = document.getElementById('snackReservaSelect').value;
+  const produto = document.getElementById('snackProdutoSelect').value;
+  const quantidade = parseInt(document.getElementById('snackQtd').value) || 0;
+  const statusPagamento = document.getElementById('snackStatusPgto').value;
+  const formaPagamento = (statusPagamento === 'Pago na Hora')
+    ? document.getElementById('snackFormaPgto').value
+    : 'Na Conta (Check-out)';
+  const responsavel = document.getElementById('snackResponsavel').value.trim() || 'Recepção';
+  const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
+
+  if (!resVal || !produto || quantidade <= 0) {
+    alert('Selecione o hóspede, o produto e uma quantidade válida.');
+    return;
+  }
+
+  const [idReserva, hospedeQuarto] = resVal.split('|');
+
+  const resp = await fetch(API + '/api/snacks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-user-email': emailHotel },
+    body: JSON.stringify({
+      acao: 'registrar_venda',
+      idReserva,
+      hospedeQuarto,
+      produto,
+      quantidade,
+      statusPagamento,
+      formaPagamento,
+      responsavel
+    })
+  });
+  const json = await resp.json();
+  if (json.success) {
+    alert('Venda registrada com sucesso!');
+    document.getElementById('snackQtd').value = '1';
+    carregarModuloSnacks();
+  } else {
+    alert('Erro: ' + (json.error || 'Não foi possível registrar a venda'));
+  }
+}
+
+function renderRelatoriosSnacks() {
+  const agora = new Date();
+  const inicioHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+  const seteDiasAtras = new Date(inicioHoje.getTime() - 6 * 86400000);
+  const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
+
+  let totalHoje = 0, pagoHoje = 0, pendenteHoje = 0;
+  let totalSemana = 0, totalMes = 0;
+  const porProduto = {};
+
+  snacksVendasCache.forEach(v => {
+    const val = parseFloat(v.valorTotal) || 0;
+    const qtd = parseInt(v.quantidade) || 0;
+    const nomeProd = v.produto || 'Sem nome';
+
+    if (!porProduto[nomeProd]) porProduto[nomeProd] = { qtd: 0, total: 0 };
+    porProduto[nomeProd].qtd += qtd;
+    porProduto[nomeProd].total += val;
+
+    const parteData = String(v.dataHora || '').split(' ')[0];
+    let dtVenda = null;
+    if (parteData.includes('/')) {
+      const [d, m, y] = parteData.split('/');
+      dtVenda = new Date(Number(y), Number(m) - 1, Number(d));
+    }
+    if (!dtVenda || isNaN(dtVenda.getTime())) return;
+
+    if (dtVenda >= inicioHoje) {
+      totalHoje += val;
+      if (String(v.statusPagamento || '').toLowerCase().includes('pago')) pagoHoje += val;
+      else pendenteHoje += val;
+    }
+    if (dtVenda >= seteDiasAtras) totalSemana += val;
+    if (dtVenda >= inicioMes) totalMes += val;
+  });
+
+  document.getElementById('relSnackHoje').textContent = `R$ ${totalHoje.toFixed(2)}`;
+  document.getElementById('relSnackHojeDetalhe').textContent =
+    `Pago na hora: R$ ${pagoHoje.toFixed(2)} | Pendente: R$ ${pendenteHoje.toFixed(2)}`;
+  document.getElementById('relSnackSemana').textContent = `R$ ${totalSemana.toFixed(2)}`;
+  document.getElementById('relSnackMes').textContent = `R$ ${totalMes.toFixed(2)}`;
+
+  const listaProd = Object.entries(porProduto).sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('relSnackProdutos').innerHTML = listaProd.length
+    ? `<table class="table" style="width:100%; border-collapse:collapse;"><thead><tr><th style="text-align:left; padding:8px;">Produto</th><th style="text-align:left; padding:8px;">Qtd Vendida</th><th style="text-align:left; padding:8px;">Valor Acumulado</th></tr></thead><tbody>${listaProd.map(([nome, info]) => `<tr style="border-top:1px solid #eee;"><td style="padding:8px;"><b>${nome}</b></td><td style="padding:8px;">${info.qtd}</td><td style="padding:8px;">R$ ${info.total.toFixed(2)}</td></tr>`).join('')}</tbody></table>`
+    : '<p>Sem vendas para exibir no relatório.</p>';
+}
+</script>
 </body>
 </html>
