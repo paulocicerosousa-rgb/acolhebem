@@ -613,6 +613,39 @@ tr:hover td{background:#fafafa}
     <!-- Preenchido via JS -->
   </div>
 </div>
+
+  <!-- TELA CHECK-IN / EMISSÃO DE COMPROVANTE -->
+<div id="page-checkin" class="page">
+  <h2>🛎️ Check-in e Comprovante de Hóspede</h2>
+  <p>Localize a reserva pelo nome, CPF ou número da reserva para gerar o documento de assinatura.</p>
+
+  <div style="background: #f8f9fa; padding: 16px; border-radius: 8px; margin-bottom: 16px; border: 1px solid #ddd;">
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <input
+        type="text"
+        id="checkin-busca"
+        placeholder="Digite o nome do hóspede, CPF ou nº da reserva..."
+        onkeydown="if (event.key === 'Enter') buscarCheckin();"
+        style="flex: 1; min-width: 220px; padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px;"
+      >
+      <button
+        onclick="buscarCheckin()"
+        style="background: #1b5e20; color: #fff; border: none; padding: 10px 18px; border-radius: 6px; cursor: pointer; font-weight: bold;"
+      >
+        🔍 Buscar Hospedagem
+      </button>
+    </div>
+
+    <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; color: #444; cursor: pointer;">
+      <input type="checkbox" id="checkin-em-branco" checked>
+      Deixar Apartamento nº e Detalhes Financeiros em branco (para preencher à mão, igual ao modelo impresso)
+    </label>
+  </div>
+
+  <div id="checkin-resultado">
+    <p style="color: #666;">Clique em "Buscar Hospedagem" para listar as reservas.</p>
+  </div>
+</div>
   <div class="page" id="page-hospedes">
 
     <div class="topbar">
@@ -2392,5 +2425,535 @@ function renderRelatoriosSnacks() {
     : '<p>Sem vendas para exibir no relatório.</p>';
 }
 </script>
+
+<script>
+// Dados institucionais do comprovante por e-mail de login (SaaS Multiempresa)
+// Para outros hotéis no futuro, basta adicionar uma nova chave com o e-mail deles.
+const CONFIG_COMPROVANTE_HOTEL = {
+  'hotelescola@ifce.edu.br': {
+    tituloTopo: 'Hotel Escola',
+    subtituloTopo: 'IFCE Guaramiranga',
+    nomeInstituicao: 'Hotel Escola IFCE Guaramiranga',
+    saudacao: 'Seja muito bem-vindo(a) ao nosso Hotel Escola!',
+    cidade: 'Guaramiranga',
+    telefone: '(85) 99409-8657',
+    site: 'HOTELESCOLA.IFCE.EDU.BR',
+    enderecoLinha1: 'RUA CEL. FRANCISCO DE MATOS BRITO, 203 CENTRO',
+    enderecoLinha2: 'GUARAMIRANGA, CE'
+  }
+};
+
+let cacheCheckinReservas = [];
+
+function escHtmlCheckin(texto) {
+  return String(texto == null ? '' : texto)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatarDataCheckinBR(valor) {
+  const s = String(valor || '').trim();
+  const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (mIso) return `${mIso[3]}/${mIso[2]}/${mIso[1]}`;
+  return s;
+}
+
+function converterParaDataCheckin(valor) {
+  const s = String(valor || '').trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return null;
+}
+
+function calcularDiariasCheckin(ci, co) {
+  const d1 = converterParaDataCheckin(ci);
+  const d2 = converterParaDataCheckin(co);
+  if (!d1 || !d2) return '';
+  const diff = Math.round((d2 - d1) / 86400000);
+  return diff > 0 ? String(diff) : '';
+}
+
+function formatarValorSemRS(valor) {
+  if (valor === undefined || valor === null || String(valor).trim() === '') return '';
+  let s = String(valor).replace(/R\$/gi, '').trim();
+  if (s.includes(',') && s.includes('.')) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else if (s.includes(',')) {
+    s = s.replace(',', '.');
+  }
+  const n = parseFloat(s);
+  if (isNaN(n)) return '';
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatarCpfCheckin(valor) {
+  const d = String(valor || '').replace(/\D/g, '');
+  if (d.length === 11) {
+    return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9, 11)}`;
+  }
+  return String(valor || '').trim();
+}
+
+async function buscarCheckin() {
+  const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
+  const busca = (document.getElementById('checkin-busca')?.value || '').trim();
+  const container = document.getElementById('checkin-resultado');
+  const baseApi = typeof API !== 'undefined' ? API : '';
+
+  container.innerHTML = '<p>Buscando hospedagens...</p>';
+
+  try {
+    const url = `${baseApi}/api/checkin?busca=${encodeURIComponent(busca)}&_=${Date.now()}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { 'x-user-email': emailHotel }
+    });
+    const json = await resp.json();
+
+    if (!json.success) {
+      container.innerHTML = `<p style="color: red;">Erro: ${escHtmlCheckin(json.error || 'Falha ao consultar reservas.')}</p>`;
+      return;
+    }
+
+    cacheCheckinReservas = json.data || [];
+
+    if (cacheCheckinReservas.length === 0) {
+      container.innerHTML = '<p>Nenhuma hospedagem encontrada para essa busca.</p>';
+      return;
+    }
+
+    container.innerHTML = cacheCheckinReservas.map((r, idx) => `
+      <div style="background: #fff; border: 1px solid #ddd; border-left: 5px solid #1b5e20; border-radius: 8px; padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.04);">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
+          <div>
+            <strong style="font-size: 16px;">${escHtmlCheckin(r.hospede)}</strong>
+            <span style="margin-left: 8px; font-size: 12px; background: #e8f5e9; color: #1b5e20; padding: 2px 8px; border-radius: 12px;">
+              Reserva #${escHtmlCheckin(r.id)}
+            </span>
+            <span style="margin-left: 4px; font-size: 12px; background: #eef2f7; color: #334155; padding: 2px 8px; border-radius: 12px;">
+              ${escHtmlCheckin(r.status || 'Reservado')}
+            </span>
+            <div style="font-size: 13px; color: #555; margin-top: 6px;">
+              <b>Check-in:</b> ${escHtmlCheckin(formatarDataCheckinBR(r.checkin) || '—')} &nbsp;|&nbsp;
+              <b>Check-out:</b> ${escHtmlCheckin(formatarDataCheckinBR(r.checkout) || '—')} &nbsp;|&nbsp;
+              <b>Quarto:</b> ${escHtmlCheckin(r.quarto || 'A definir')}
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px;">
+          <label style="font-size: 13px;"><b>CPF:</b></label>
+          <input
+            type="text"
+            id="checkin-cpf-${idx}"
+            value="${escHtmlCheckin(r.cpf || '')}"
+            placeholder="000.000.000-00"
+            style="padding: 7px 10px; border: 1px solid #ccc; border-radius: 5px; width: 160px; font-size: 13px;"
+          >
+          <button
+            onclick="salvarCpfCheckin(${idx})"
+            style="background: #0d6efd; color: #fff; border: none; padding: 8px 12px; border-radius: 5px; cursor: pointer; font-size: 13px;"
+          >
+            💾 Salvar CPF
+          </button>
+          <button
+            onclick="gerarComprovanteCheckin(${idx})"
+            style="background: #1b5e20; color: #fff; border: none; padding: 8px 14px; border-radius: 5px; cursor: pointer; font-size: 13px; font-weight: bold;"
+          >
+            🖨️ Gerar Comprovante para Impressão
+          </button>
+          <span id="checkin-msg-${idx}" style="font-size: 12px; color: #1b5e20;"></span>
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    console.error('Erro no check-in:', err);
+    container.innerHTML = '<p style="color: red;">Erro de conexão ao buscar hospedagens.</p>';
+  }
+}
+
+async function salvarCpfCheckin(idx) {
+  const r = cacheCheckinReservas[idx];
+  if (!r) return;
+
+  const inputCpf = document.getElementById(`checkin-cpf-${idx}`);
+  const msgEl = document.getElementById(`checkin-msg-${idx}`);
+  const cpf = (inputCpf?.value || '').trim();
+  const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
+  const baseApi = typeof API !== 'undefined' ? API : '';
+
+  if (!cpf) {
+    alert('Digite o CPF antes de salvar.');
+    return;
+  }
+
+  msgEl.textContent = 'Salvando...';
+  msgEl.style.color = '#555';
+
+  try {
+    const resp = await fetch(`${baseApi}/api/checkin`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-email': emailHotel
+      },
+      body: JSON.stringify({
+        id: r.id,
+        hospede: r.hospede,
+        cpf
+      })
+    });
+    const json = await resp.json();
+
+    if (json.success) {
+      r.cpf = json.cpf || cpf;
+      if (inputCpf) inputCpf.value = r.cpf;
+      msgEl.textContent = '✅ CPF salvo na planilha!';
+      msgEl.style.color = '#1b5e20';
+    } else {
+      msgEl.textContent = '❌ ' + (json.error || 'Erro ao salvar CPF.');
+      msgEl.style.color = '#c62828';
+    }
+  } catch (err) {
+    msgEl.textContent = '❌ Erro de conexão.';
+    msgEl.style.color = '#c62828';
+  }
+}
+
+function gerarComprovanteCheckin(idx) {
+  const r = cacheCheckinReservas[idx];
+  if (!r) return;
+
+  const emailHotel = (localStorage.getItem('AcolheBem_EmailHotel') || '').toLowerCase();
+  const cfg = CONFIG_COMPROVANTE_HOTEL[emailHotel] || CONFIG_COMPROVANTE_HOTEL['hotelescola@ifce.edu.br'];
+
+  const inputCpf = document.getElementById(`checkin-cpf-${idx}`);
+  const cpfValor = formatarCpfCheckin((inputCpf && inputCpf.value.trim()) || r.cpf || '');
+  const emBranco = document.getElementById('checkin-em-branco')?.checked ?? true;
+
+  const checkinBR = formatarDataCheckinBR(r.checkin);
+  const checkoutBR = formatarDataCheckinBR(r.checkout);
+  const nomeArquivo = `Comprovante Check-in - ${r.hospede} - ${checkinBR.replace(/\//g, '-') || 'checkin'}`;
+
+  const campoApto = emBranco
+    ? '<span class="linha-curta"></span>'
+    : `<span>${escHtmlCheckin(r.quarto || '')}</span>`;
+
+  const campoDiarias = emBranco
+    ? '<span class="linha-curta"></span>'
+    : `<span>${escHtmlCheckin(calcularDiariasCheckin(r.checkin, r.checkout))}</span>`;
+
+  const valorDiariaFmt = formatarValorSemRS(r.valorDiaria);
+  const campoTarifa = emBranco || !valorDiariaFmt
+    ? '<span class="linha-media"></span>'
+    : `<span>${escHtmlCheckin(valorDiariaFmt)}</span>`;
+
+  const valorTotalFmt = formatarValorSemRS(r.valorTotal);
+  const campoTotal = emBranco || !valorTotalFmt
+    ? '<span class="linha-media"></span>'
+    : `<span>${escHtmlCheckin(valorTotalFmt)}</span>`;
+
+  const campoCpf = cpfValor
+    ? `<span>${escHtmlCheckin(cpfValor)}</span>`
+    : '<span class="linha-longa"></span>';
+
+  const janela = window.open('', '_blank', 'width=850,height=780');
+  if (!janela) {
+    alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site e clique novamente.');
+    return;
+  }
+
+  const htmlDocumento = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>${escHtmlCheckin(nomeArquivo)}</title>
+  <style>
+    @page { size: A4; margin: 14mm 18mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #1f2937;
+      background: #e5e7eb;
+    }
+    .no-print {
+      background: #1b5e20;
+      color: #fff;
+      padding: 10px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+    }
+    .no-print button {
+      background: #fff;
+      color: #1b5e20;
+      border: none;
+      padding: 7px 14px;
+      border-radius: 5px;
+      font-weight: bold;
+      cursor: pointer;
+      margin-left: 8px;
+    }
+    .folha {
+      width: 210mm;
+      min-height: 267mm;
+      margin: 16px auto;
+      padding: 18mm 20mm 14mm 20mm;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+    }
+    .topo {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 2px solid #1b5e20;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+    }
+    .marca-titulo {
+      font-size: 22px;
+      font-weight: bold;
+      color: #1b5e20;
+      line-height: 1.1;
+    }
+    .marca-sub {
+      font-size: 14px;
+      color: #374151;
+      margin-top: 2px;
+    }
+    .reserva-num {
+      font-size: 13px;
+      font-weight: bold;
+      color: #111827;
+      background: #f3f4f6;
+      border: 1px solid #d1d5db;
+      padding: 6px 12px;
+      border-radius: 4px;
+    }
+    h1 {
+      font-size: 19px;
+      text-align: center;
+      margin: 6px 0 18px 0;
+      color: #111827;
+    }
+    .boas-vindas {
+      font-size: 13.5px;
+      line-height: 1.55;
+      margin-bottom: 22px;
+      color: #374151;
+    }
+    .boas-vindas strong {
+      display: block;
+      font-size: 14.5px;
+      color: #111827;
+      margin-bottom: 4px;
+    }
+    .secao-titulo {
+      font-size: 13px;
+      font-weight: bold;
+      letter-spacing: 0.4px;
+      color: #1b5e20;
+      border-bottom: 1px solid #d1d5db;
+      padding-bottom: 4px;
+      margin: 20px 0 10px 0;
+      text-transform: uppercase;
+    }
+    ul.dados {
+      list-style: disc;
+      margin: 8px 0 14px 22px;
+      padding: 0;
+    }
+    ul.dados li {
+      font-size: 13.5px;
+      line-height: 2.05;
+    }
+    .linha-curta {
+      display: inline-block;
+      border-bottom: 1px solid #111;
+      width: 110px;
+      margin-left: 6px;
+      vertical-align: bottom;
+    }
+    .linha-media {
+      display: inline-block;
+      border-bottom: 1px solid #111;
+      width: 150px;
+      margin-left: 6px;
+      vertical-align: bottom;
+    }
+    .linha-longa {
+      display: inline-block;
+      border-bottom: 1px solid #111;
+      width: 210px;
+      margin-left: 6px;
+      vertical-align: bottom;
+    }
+    .declaracao {
+      font-size: 13.5px;
+      line-height: 1.65;
+      text-align: justify;
+      margin-top: 10px;
+    }
+    .data-local {
+      font-size: 13.5px;
+      margin-top: 30px;
+      margin-bottom: 46px;
+    }
+    .data-local .d-dia {
+      display: inline-block;
+      border-bottom: 1px solid #111;
+      width: 45px;
+      margin: 0 4px;
+    }
+    .data-local .d-mes {
+      display: inline-block;
+      border-bottom: 1px solid #111;
+      width: 130px;
+      margin: 0 4px;
+    }
+    .data-local .d-ano {
+      display: inline-block;
+      border-bottom: 1px solid #111;
+      width: 60px;
+      margin: 0 4px;
+    }
+    .assinatura-bloco {
+      text-align: center;
+      margin-top: 10px;
+    }
+    .via-hotel {
+      font-size: 12px;
+      color: #4b5563;
+      margin-bottom: 34px;
+    }
+    .linha-assinatura {
+      width: 310px;
+      border-top: 1px solid #111;
+      margin: 0 auto 6px auto;
+    }
+    .assinatura-label {
+      font-size: 13px;
+      font-weight: bold;
+    }
+    .rodape {
+      border-top: 1px solid #1b5e20;
+      padding-top: 10px;
+      margin-top: 36px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      color: #374151;
+      line-height: 1.45;
+    }
+    .rodape-dir {
+      text-align: right;
+    }
+    @media print {
+      body { background: #fff; }
+      .no-print { display: none !important; }
+      .folha {
+        width: auto;
+        min-height: 256mm;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <span>Pré-visualização do Comprovante de Check-in (A4)</span>
+    <div>
+      <button onclick="window.print()">🖨️ Imprimir / Salvar PDF</button>
+      <button onclick="window.close()">Fechar</button>
+    </div>
+  </div>
+
+  <div class="folha">
+    <div>
+      <div class="topo">
+        <div>
+          <div class="marca-titulo">${escHtmlCheckin(cfg.tituloTopo)}</div>
+          <div class="marca-sub">${escHtmlCheckin(cfg.subtituloTopo)}</div>
+        </div>
+        <div class="reserva-num">Nº da Reserva (FNRH): ${escHtmlCheckin(r.id)}</div>
+      </div>
+
+      <h1>Comprovante de Check-in e Registro de Hóspede</h1>
+
+      <div class="boas-vindas">
+        <strong>${escHtmlCheckin(cfg.saudacao)}</strong>
+        Este documento formaliza o início da sua hospedagem e a sua concordância com os dados registrados.
+      </div>
+
+      <div class="secao-titulo">DADOS DA HOSPEDAGEM</div>
+      <ul class="dados">
+        <li><b>Hóspede Titular:</b> ${escHtmlCheckin(r.hospede)}</li>
+        <li><b>CPF:</b> ${campoCpf}</li>
+        <li><b>Data de Entrada (Check-in):</b> ${escHtmlCheckin(checkinBR)}</li>
+        <li><b>Data de Saída (Check-out):</b> ${escHtmlCheckin(checkoutBR)}</li>
+        <li><b>Apartamento nº:</b> ${campoApto}</li>
+      </ul>
+
+      <div class="secao-titulo">DETALHES FINANCEIROS (A ser preenchido no check-in)</div>
+      <ul class="dados">
+        <li><b>Total de diárias:</b> ${campoDiarias}</li>
+        <li><b>Tarifa por diária:</b> R$ ${campoTarifa}</li>
+        <li><b>Valor total da estada:</b> R$ ${campoTotal}</li>
+      </ul>
+
+      <div class="secao-titulo">DECLARAÇÃO</div>
+      <p class="declaracao">
+        Eu, <b>${escHtmlCheckin(r.hospede)}</b>, declaro que as informações acima estão corretas e confirmo meu check-in no ${escHtmlCheckin(cfg.nomeInstituicao)} na data estipulada. Estou ciente e de acordo com as normas de hospedagem da instituição.
+      </p>
+
+      <div class="data-local">
+        ${escHtmlCheckin(cfg.cidade)}, <span class="d-dia"></span> de <span class="d-mes"></span> de <span class="d-ano"></span>
+      </div>
+
+      <div class="assinatura-bloco">
+        <div class="via-hotel">(Via do Hotel)</div>
+        <div class="linha-assinatura"></div>
+        <div class="assinatura-label">Assinatura do Hóspede</div>
+      </div>
+    </div>
+
+    <div class="rodape">
+      <div>
+        <div>${escHtmlCheckin(cfg.telefone)}</div>
+        <div>${escHtmlCheckin(cfg.site)}</div>
+      </div>
+      <div class="rodape-dir">
+        <div>${escHtmlCheckin(cfg.enderecoLinha1)}</div>
+        <div>${escHtmlCheckin(cfg.enderecoLinha2)}</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.print(); }, 250);
+    };
+  <\/script>
+</body>
+</html>`;
+
+  janela.document.open();
+  janela.document.write(htmlDocumento);
+  janela.document.close();
+}
+</script>  
 </body>
 </html>
