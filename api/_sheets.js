@@ -3,7 +3,7 @@ const { google } = require('googleapis');
 const auth = new google.auth.JWT(
   process.env.GOOGLE_CLIENT_EMAIL,
   null,
-  process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+  String(process.env.GOOGLE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
   ['https://www.googleapis.com/auth/spreadsheets']
 );
 
@@ -12,36 +12,28 @@ const sheets = google.sheets({ version: 'v4', auth });
 // 🧭 ID da Planilha Master (a central de roteamento dos hotéis)
 const MASTER_SPREADSHEET_ID = '1zqB7BXaihnwe5ZV8GMSCStmh8N-gsff9tdDSJ7OzFGk';
 
-// 🗄️ ID padrão de contingência (sua planilha antiga, caso algo dê errado)
-const SPREADSHEET_ID = '1s8MiGAt1v--AZBQd1vWxd17D7kHW9DQjWontwU64CPI';
-
 /**
- * Função inteligente que vai à Planilha Master e descobre 
- * qual é o ID da planilha do hotel com base no e-mail logado.
+ * Descobre o ID da planilha do hotel a partir do e-mail JÁ VERIFICADO
+ * pelo login do Google (ver api/_auth.js). Retorna null quando o e-mail
+ * não está cadastrado na Planilha Master — não existe mais planilha
+ * padrão de contingência: e-mail desconhecido não acessa nada.
+ * Erros de leitura da Master são propagados para quem chamou decidir.
  */
 async function obterPlanilhaIdPorEmail(email) {
-  if (!email) return SPREADSHEET_ID;
-  
-  try {
-    const response = await sheets.spreadsheets.values.get({
-      spreadsheetId: MASTER_SPREADSHEET_ID,
-      range: 'A2:C', // Busca os dados de Email, Nome e ID a partir da linha 2
-    });
+  if (!email) return null;
 
-    const linhas = response.data.values;
-    if (!linhas || linhas.length === 0) return SPREADSHEET_ID;
+  const response = await sheets.spreadsheets.values.get({
+    spreadsheetId: MASTER_SPREADSHEET_ID,
+    range: 'A2:C', // Busca os dados de Email, Nome e ID a partir da linha 2
+  });
 
-    // Procura a linha correspondente ao e-mail do usuário logado
-    const linhaEncontrada = linhas.find(
-      (linha) => linha[0] && linha[0].trim().toLowerCase() === email.trim().toLowerCase()
-    );
+  const linhas = response.data.values || [];
 
-    // Se encontrou o hotel, usa a planilha dele (Coluna C). Se não, usa a padrão.
-    return linhaEncontrada && linhaEncontrada[2] ? linhaEncontrada[2] : SPREADSHEET_ID;
-  } catch (error) {
-    console.error('Erro ao consultar a Planilha Master:', error);
-    return SPREADSHEET_ID;
-  }
+  const linhaEncontrada = linhas.find(
+    (linha) => linha[0] && linha[0].trim().toLowerCase() === email.trim().toLowerCase()
+  );
+
+  return linhaEncontrada && linhaEncontrada[2] ? linhaEncontrada[2] : null;
 }
 
-module.exports = { sheets, SPREADSHEET_ID, obterPlanilhaIdPorEmail };
+module.exports = { sheets, obterPlanilhaIdPorEmail };
