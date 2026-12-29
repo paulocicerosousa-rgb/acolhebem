@@ -284,58 +284,58 @@ tr:hover td{background:#fafafa}
   <div class="nav">
     <div class="nav-section">Reservas</div>
 
-    <div class="nav-item active" onclick="showPage('nova-reserva')">
+    <div class="nav-item active" data-page="nova-reserva" onclick="showPage('nova-reserva')">
       <i class="ti ti-calendar-plus"></i> Nova Reserva
     </div>
 
-    <div class="nav-item" onclick="showPage('pesquisa')">
+    <div class="nav-item" data-page="pesquisa" onclick="showPage('pesquisa')">
       <i class="ti ti-search"></i> Pesquisa de Reserva
     </div>
 
-    <div class="nav-item" onclick="showPage('mapa')">
+    <div class="nav-item" data-page="mapa" onclick="showPage('mapa')">
       <i class="ti ti-layout-grid"></i> Mapa de Ocupação
     </div>
 
    <div class="nav-section">Hóspedes</div>
 
-<div class="nav-item" onclick="showPage('painel-reservas'); carregarPainelReservas();">
+<div class="nav-item" data-page="painel-reservas" onclick="showPage('painel-reservas')">
   <i class="ti ti-currency-dollar"></i> Pagamentos
 </div>
 
-<div class="nav-item" onclick="showPage('hospedes')">
+<div class="nav-item" data-page="hospedes" onclick="showPage('hospedes')">
   <i class="ti ti-users"></i> Pesquisa de Hóspedes
 </div>
 
 <div class="nav-section">Alimentação</div>
 
-    <div class="nav-item" onclick="showPage('cafe')">
+    <div class="nav-item" data-page="cafe" onclick="showPage('cafe')">
       <i class="ti ti-coffee"></i> Café da Manhã
     </div>
 
     <div class="nav-section">Operação</div>
    
-<div class="nav-item" onclick="showPage('logbook'); carregarLogbook();">
+<div class="nav-item" data-page="logbook" onclick="showPage('logbook')">
   <i class="ti ti-notebook"></i> Logbook
 </div>
-    <div class="nav-item" onclick="showPage('checkin'); buscarCheckin();">
+    <div class="nav-item" data-page="checkin" onclick="showPage('checkin')">
   <i class="ti ti-bell"></i> Check-in / Comprovante
 </div>
-    <div class="nav-item" onclick="showPage('governanca')">
+    <div class="nav-item" data-page="governanca" onclick="showPage('governanca')">
       <i class="ti ti-brush"></i> Governança
     </div>
 
     <div class="nav-section">Relatórios</div>
 
-    <div class="nav-item" onclick="showPage('relatorios')">
+    <div class="nav-item" data-page="relatorios" onclick="showPage('relatorios')">
       <i class="ti ti-chart-bar"></i> Relatórios
     </div>
 
     <div class="nav-section">RH</div>
 
-    <div class="nav-item" onclick="showPage('ponto')">
+    <div class="nav-item" data-page="ponto" onclick="showPage('ponto')">
       <i class="ti ti-fingerprint"></i> Ponto Eletrônico
     </div>
-    <div class="nav-item" onclick="showPage('snacks'); carregarModuloSnacks();">
+    <div class="nav-item" data-page="snacks" onclick="showPage('snacks')">
   <i class="ti ti-shopping-cart"></i> Snacks / Frigobar
 </div>
   </div>
@@ -353,7 +353,7 @@ tr:hover td{background:#fafafa}
 
   <!-- ===== NOVA RESERVA ===== -->
   <!-- ===== TELA DE LOGIN ACOLHEBEM ===== -->
-<div class="page active" id="page-login" style="display: flex; align-items: center; justify-content: center; height: 100vh; background: #f8fafc; position: fixed; width: 100%; top: 0; left: 0; z-index: 9999;">
+<div class="page" id="page-login" style="display: flex; align-items: center; justify-content: center; height: 100vh; background: #f8fafc; position: fixed; width: 100%; top: 0; left: 0; z-index: 9999;">
   <div style="background: white; padding: 40px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); text-align: center; max-width: 400px; width: 90%; border: 1px solid #e2e8f0;">
     <div style="margin-bottom: 28px;">
       <!-- Ícone elegante combinando com a identidade do AcolheBem -->
@@ -531,7 +531,7 @@ tr:hover td{background:#fafafa}
     <div class="form-footer">
       <button class="btn btn-secondary" onclick="limparFormulario()">Limpar</button>
       <div style="display:flex;gap:8px">
-        <button class="btn btn-primary" onclick="salvarReserva(event)">
+        <button class="btn btn-primary" id="btnConfirmarReserva" onclick="salvarReserva(event)">
           <i class="ti ti-check"></i> Confirmar Reserva
         </button>
       </div>
@@ -966,6 +966,12 @@ function statusAtivo(valor) {
 // o token com o Google e descobre o hotel pelo e-mail verificado — o
 // navegador não manda mais o e-mail solto, que qualquer um podia forjar.
 let tokenGoogle = sessionStorage.getItem('AcolheBem_TokenGoogle') || '';
+// Tela em que a pessoa está. O login (inicial ou de renovação) nunca
+// troca a tela por conta própria: ao relogar, volta para cá.
+let paginaAtual = 'nova-reserva';
+let sessaoAtiva = false;
+let pedindoLoginDeNovo = false;
+let timerRenovacao = null;
 
 function guardarTokenGoogle(token) {
   tokenGoogle = token || '';
@@ -973,21 +979,67 @@ function guardarTokenGoogle(token) {
   else sessionStorage.removeItem('AcolheBem_TokenGoogle');
 }
 
-let pedindoLoginDeNovo = false;
-function sessaoExpirou(mensagem) {
-  guardarTokenGoogle('');
-  document.getElementById('page-login').style.removeProperty('display');
-  document.getElementById('page-login').style.display = 'flex';
-  if (!pedindoLoginDeNovo) {
-    pedindoLoginDeNovo = true;
-    showToast(mensagem || 'Sua sessão expirou. Faça login novamente.', 'error');
-    setTimeout(() => { pedindoLoginDeNovo = false; }, 4000);
+// Lê o conteúdo do token (sem verificar assinatura — quem verifica é o
+// servidor). Serve para saber quando ele expira e renovar antes.
+function lerPayloadToken(token) {
+  try {
+    const payloadB64 = String(token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(decodeURIComponent(escape(atob(payloadB64))));
+  } catch (e) {
+    return null;
   }
-  // Tenta renovar sem sair da tela (One Tap); se não der, o botão de
-  // login continua visível na tela de login.
+}
+
+function tokenAindaValido() {
+  const payload = lerPayloadToken(tokenGoogle);
+  return !!(payload && payload.exp && payload.exp * 1000 > Date.now() + 30000);
+}
+
+function mostrarTelaLogin() {
+  const login = document.getElementById('page-login');
+  login.classList.remove('active');
+  login.style.removeProperty('display');
+  login.style.display = 'flex';
+}
+
+function esconderTelaLogin() {
+  const login = document.getElementById('page-login');
+  login.classList.remove('active');
+  login.style.setProperty('display', 'none', 'important');
+}
+
+function pedirPromptGoogle() {
   if (window.google && google.accounts && google.accounts.id) {
     google.accounts.id.prompt();
   }
+}
+
+// O ID token dura ~1 hora. Em vez de esperar expirar e interromper a
+// recepção no meio do clique (era o "pediu login de novo ao abrir o
+// Mapa"), agenda a renovação silenciosa 5 minutos antes do vencimento:
+// o One Tap com auto_select devolve um token novo sem mostrar tela de
+// login nem trocar a funcionalidade aberta.
+function agendarRenovacaoSilenciosa() {
+  if (timerRenovacao) clearTimeout(timerRenovacao);
+  const payload = lerPayloadToken(tokenGoogle);
+  if (!payload || !payload.exp) return;
+  const faltamMs = payload.exp * 1000 - Date.now() - 5 * 60 * 1000;
+  timerRenovacao = setTimeout(() => {
+    if (sessaoAtiva) pedirPromptGoogle();
+  }, Math.max(faltamMs, 1000));
+}
+
+function sessaoExpirou(mensagem) {
+  // Várias chamadas podem receber 401 ao mesmo tempo: pede login uma
+  // única vez, mantendo a tela atual atrás do login para voltar a ela.
+  if (pedindoLoginDeNovo) return;
+  pedindoLoginDeNovo = true;
+  sessaoAtiva = false;
+  guardarTokenGoogle('');
+  if (timerRenovacao) clearTimeout(timerRenovacao);
+  mostrarTelaLogin();
+  showToast(mensagem || 'Sua sessão expirou. Faça login novamente.', 'error');
+  pedirPromptGoogle();
 }
 
 // fetch com o token do Google. Em 401 (sessão expirada/inválida) volta
@@ -995,9 +1047,12 @@ function sessaoExpirou(mensagem) {
 async function apiFetch(url, opcoes = {}) {
   const headers = { ...(opcoes.headers || {}) };
   delete headers['x-user-email'];
-  if (tokenGoogle) headers['Authorization'] = 'Bearer ' + tokenGoogle;
+  const tokenUsado = tokenGoogle;
+  if (tokenUsado) headers['Authorization'] = 'Bearer ' + tokenUsado;
   const resp = await fetch(url, { ...opcoes, headers });
-  if (resp.status === 401) sessaoExpirou();
+  // Só expira a sessão se o 401 for do token atual: uma chamada antiga
+  // que responde 401 depois da renovação não pode derrubar o token novo.
+  if (resp.status === 401 && tokenUsado === tokenGoogle) sessaoExpirou();
   if (resp.status === 403) {
     showToast('Este e-mail não está cadastrado no AcolheBem. Fale com o administrador.', 'error');
   }
@@ -1011,34 +1066,38 @@ async function fetchJSON(caminho) {
 }
 
 // ===== NAVEGAÇÃO =====
+// Uma única funcionalidade visível por vez. A tela de login é uma
+// camada por cima (mostrar/esconderTelaLogin) e nunca entra na conta:
+// era ela + o retorno do login ativando Nova Reserva sem desativar a
+// tela aberta que deixava a tela dividida em duas.
 function showPage(id) {
+  const destino = document.getElementById('page-' + id);
+  if (!destino || id === 'login') return;
+  paginaAtual = id;
+
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  destino.classList.add('active');
 
-  document.getElementById('page-' + id).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n => {
+    n.classList.remove('active');
+    if (n.dataset && n.dataset.page === id) n.classList.add('active');
+  });
 
-  if (event && event.currentTarget) {
-    event.currentTarget.classList.add('active');
-  }
-
-  if (id === 'mapa') {
-    renderMapa();
-  }
-
-  if (id === 'governanca') {
-    carregarGovernanca();
-  }
-
+  // Carregador de cada tela, centralizado: vale para o clique no menu
+  // e para o retorno do login, que recarrega a tela em que a pessoa
+  // estava.
+  if (id === 'mapa') renderMapa();
+  if (id === 'painel-reservas') carregarPainelReservas();
+  if (id === 'hospedes') carregarHospedes();
   if (id === 'cafe') {
     document.getElementById('cafeData').value = hoje();
     carregarCafe();
   }
-
-  if (id === 'hospedes') {
-    carregarHospedes();
-  }
+  if (id === 'logbook') carregarLogbook();
+  if (id === 'checkin') buscarCheckin();
+  if (id === 'governanca') carregarGovernanca();
   if (id === 'relatorios') carregarRelatorios();
-  if (id === 'snacks') { carregarModuloSnacks(); }
+  if (id === 'snacks') carregarModuloSnacks();
 }
 // ===== UTILS =====
 function hoje() {
@@ -1102,26 +1161,37 @@ function manipularLoginGoogle(resposta) {
   // O Google envia um ID token assinado. Aqui ele é só lido para mostrar
   // o nome na tela; quem verifica a assinatura é o servidor, a cada
   // chamada à API.
-  const payloadB64 = resposta.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-  const dadosToken = JSON.parse(decodeURIComponent(escape(atob(payloadB64))));
+  const dadosToken = lerPayloadToken(resposta.credential) || {};
   const emailLogado = dadosToken.email;
 
   if (emailLogado) {
+    // Renovação silenciosa com a sessão já aberta: só troca o token,
+    // sem toast, sem trocar de tela e sem recarregar nada.
+    const eraRenovacaoSilenciosa = sessaoAtiva && !pedindoLoginDeNovo;
+
     // Guarda o token para enviar às APIs e o e-mail só para exibição
     // (ex.: dados do hotel no comprovante). O servidor não confia neste
     // e-mail: ele usa o e-mail de dentro do token verificado.
     guardarTokenGoogle(resposta.credential);
     localStorage.setItem('AcolheBem_EmailHotel', emailLogado);
+    sessaoAtiva = true;
+    pedindoLoginDeNovo = false;
+    agendarRenovacaoSilenciosa();
+    if (eraRenovacaoSilenciosa) return;
 
-    // Esconde a tela de login e ativa o painel principal
-    document.getElementById('page-login').style.setProperty('display', 'none', 'important');
-    document.getElementById('page-nova-reserva').classList.add('active');
-    
+    // Login inicial ou relogin após expirar: esconde o login e volta
+    // para a tela em que a pessoa estava (na entrada, Nova Reserva),
+    // com uma única funcionalidade visível. Antes, ativava Nova
+    // Reserva sem desativar a tela aberta e a tela ficava dividida.
+    esconderTelaLogin();
+    showPage(paginaAtual || 'nova-reserva');
+
     showToast(`Olá, ${dadosToken.name}! Acesso liberado com sucesso.`);
 
-    // 🔄 CHAMADA CRUCIAL: Atualiza o painel trazendo apenas as reservas DESTE hotel
-    if (typeof listarReservas === 'function') listarReservas();
-    if (typeof atualizarDisponibilidade === 'function') atualizarDisponibilidade();
+    if (paginaAtual === 'nova-reserva') {
+      if (typeof listarReservas === 'function') listarReservas();
+      if (typeof atualizarDisponibilidade === 'function') atualizarDisponibilidade();
+    }
   }
 }
 
@@ -1135,7 +1205,10 @@ function loginComGoogle() {
   google.accounts.id.initialize({
     client_id: "464344957062-99aleac4ketkoprpttoju7h1lnhegi35.apps.googleusercontent.com",
     callback: manipularLoginGoogle,
-    auto_select: false,
+    // auto_select: quem já entrou nesta conta renova o token sem
+    // precisar clicar de novo (renovação silenciosa e retorno à
+    // plataforma sem pedir login outra vez).
+    auto_select: true,
     cancel_on_tap_outside: true
   });
 
@@ -1156,14 +1229,44 @@ function loginComGoogle() {
   function iniciarGoogle() {
     if (window.google && google.accounts && google.accounts.id) {
       loginComGoogle();
+      // Sem sessão válida, tenta o One Tap: quem já autorizou entra
+      // direto, sem precisar clicar no botão a cada visita.
+      if (!sessaoAtiva) pedirPromptGoogle();
     } else {
       setTimeout(iniciarGoogle, 300);
     }
   }
 
+  // Login é só uma vez ao entrar: se já há um token válido guardado
+  // nesta aba (recarregar a página, por exemplo), restaura a sessão
+  // direto na Nova Reserva, sem mostrar a tela de login de novo.
+  if (tokenAindaValido()) {
+    sessaoAtiva = true;
+    esconderTelaLogin();
+    showPage('nova-reserva');
+    agendarRenovacaoSilenciosa();
+    if (typeof listarReservas === 'function') listarReservas();
+    if (typeof atualizarDisponibilidade === 'function') atualizarDisponibilidade();
+  } else {
+    guardarTokenGoogle('');
+    mostrarTelaLogin();
+  }
+
   iniciarGoogle();
 });
+// Chave de idempotência do envio atual: gerada no primeiro clique e
+// reusada em clique duplo/retry, para o servidor reconhecer o mesmo
+// envio e não criar a reserva duas vezes. Limpa ao concluir/limpar.
+let chaveEnvioReserva = null;
+let salvandoReserva = false;
+
+function novaChaveEnvio() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'envio-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+}
+
 function limparFormulario() {
+  chaveEnvioReserva = null;
   document.getElementById('formReserva').reset();
   document.getElementById('nightsPill').innerHTML = '';
   document.getElementById('valorTotal').textContent = 'R$ —';
@@ -1171,6 +1274,19 @@ function limparFormulario() {
 
 async function salvarReserva(e) {
   if (e) e.preventDefault();
+  if (salvandoReserva) return; // clique duplo durante o envio
+  salvandoReserva = true;
+  const btnSalvar = document.getElementById('btnConfirmarReserva');
+  if (btnSalvar) btnSalvar.disabled = true;
+  try {
+    await enviarReserva();
+  } finally {
+    salvandoReserva = false;
+    if (btnSalvar) btnSalvar.disabled = false;
+  }
+}
+
+async function enviarReserva() {
 
   const hospede  = document.getElementById('hospede').value.trim();
   const telefone = document.getElementById('telefone').value.trim();
@@ -1243,6 +1359,7 @@ async function salvarReserva(e) {
     observacoes: observacoesFinal,
     telefone,
     cidade,
+    chaveIdempotencia: chaveEnvioReserva || (chaveEnvioReserva = novaChaveEnvio()),
   };
 
   try {
@@ -1264,7 +1381,7 @@ async function salvarReserva(e) {
       limparFormulario();
     } else {
   showToast(
-    'Erro ao salvar: ' + (data.details || data.error || 'Tente novamente'),
+    'Erro ao salvar: ' + (data.error || data.details || data.message || 'Tente novamente'),
     'error'
   );
   console.error('Erro detalhado:', data);

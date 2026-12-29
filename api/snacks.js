@@ -1,5 +1,6 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
+const { gerarId, validarProduto, validarVenda, responderErros } = require('../lib/validacao');
 
 function parseValor(val) {
   if (typeof val === 'number') return val;
@@ -115,14 +116,13 @@ module.exports = async (req, res) => {
 
       // A) Gerente da cozinha cadastrando ou repondo estoque/preço
       if (body.acao === 'salvar_produto') {
+        const erros = validarProduto(body);
+        if (erros.length) return responderErros(res, erros);
+
         const nome = String(body.nome || '').trim();
         const categoria = String(body.categoria || 'Snacks').trim();
         const preco = parseValor(body.preco);
         const estoqueComprado = parseInt(body.estoqueComprado, 10) || 0;
-
-        if (!nome) {
-          return res.status(400).json({ success: false, error: 'Informe o nome do produto.' });
-        }
 
         const resp = await sheets.spreadsheets.values.get({
           spreadsheetId,
@@ -158,7 +158,7 @@ module.exports = async (req, res) => {
           return res.status(200).json({ success: true, message: 'Estoque e preço atualizados!' });
         }
 
-        const nextId = rows.length;
+        const nextId = gerarId('P');
         await sheets.spreadsheets.values.append({
           spreadsheetId,
           range: 'Produtos_Estoque!A:E',
@@ -174,6 +174,9 @@ module.exports = async (req, res) => {
 
       // B) Recepção registrando venda para hóspede
       if (body.acao === 'registrar_venda') {
+        const erros = validarVenda(body);
+        if (erros.length) return responderErros(res, erros);
+
         const produtoNome = String(body.produto || '').trim();
         const quantidade = parseInt(body.quantidade, 10) || 0;
         const idReserva = String(body.idReserva || '').trim();
@@ -181,10 +184,6 @@ module.exports = async (req, res) => {
         const statusPagamento = String(body.statusPagamento || 'Pendente / Check-out').trim();
         const formaPagamento = String(body.formaPagamento || 'Na Conta (Check-out)').trim();
         const responsavel = String(body.responsavel || 'Recepção').trim();
-
-        if (!produtoNome || quantidade <= 0) {
-          return res.status(400).json({ success: false, error: 'Produto e quantidade são obrigatórios.' });
-        }
 
         const [respProd, respVendas] = await Promise.all([
           sheets.spreadsheets.values.get({
@@ -223,7 +222,7 @@ module.exports = async (req, res) => {
           });
         }
 
-        const nextId = vendasRows.length + 1;
+        const nextId = gerarId('V');
         const agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Fortaleza' });
         const valorTotal = Number((precoUnitario * quantidade).toFixed(2));
 

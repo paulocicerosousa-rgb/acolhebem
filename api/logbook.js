@@ -1,5 +1,6 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
+const { gerarId, validarLogbook, responderErros } = require('../lib/validacao');
 
 module.exports = async (req, res) => {
   aplicarCors(req, res, 'GET, POST, OPTIONS');
@@ -44,18 +45,12 @@ module.exports = async (req, res) => {
     // 2. REGISTRAR OCORRÊNCIA (POST)
     // ==========================================
     if (req.method === 'POST') {
-      const body = req.body;
+      const body = req.body || {};
 
-      if (!body.ocorrencia) {
-        return res.status(400).json({ error: 'Informe a ocorrência' });
-      }
+      const erros = validarLogbook(body);
+      if (erros.length) return responderErros(res, erros);
 
-      const resp = await sheets.spreadsheets.values.get({
-        spreadsheetId: spreadsheetId,
-        range: 'Logbook!A:A'
-      });
-
-      const nextId = (resp.data.values || []).length;
+      const nextId = gerarId('L');
       const agora = new Date().toLocaleString('pt-BR');
 
       const linha = [

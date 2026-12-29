@@ -41,3 +41,16 @@ npm test
 - **Escrita nas planilhas** usa `RAW`: texto do usuário nunca vira
   fórmula. **Exibição** no front passa por `escHtml` antes de qualquer
   `innerHTML`.
+- **Validação no servidor** (`lib/validacao.js`): as APIs de escrita
+  recusam dado inválido com `400` indicando o campo, e reserva em
+  quarto já ocupado no período com `409`. A trava anti-overbooking não
+  depende mais só da tela.
+- **Idempotência**: cada envio do formulário de reserva leva uma
+  `chaveIdempotencia`, gravada na coluna P ("Campo livre") da reserva.
+  Clique duplo ou retry com a mesma chave devolve a reserva já criada,
+  sem duplicar. Limite: o Sheets não tem transação, então dois envios
+  simultâneos de aparelhos diferentes ainda podem passar juntos na
+  janela entre leitura e escrita.
+- **IDs** de reservas e hóspedes novos são únicos e legíveis
+  (`R-AAMMDDHHMMSS-XXXXXX`, `H-...`), gerados no servidor — não mais
+  por contagem de linhas. IDs antigos não mudam.
