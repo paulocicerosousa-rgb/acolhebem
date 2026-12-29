@@ -1,5 +1,6 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
+const { normalizarStatus } = require('../lib/status');
 
 function limparTexto(texto) {
   return String(texto || '')
@@ -75,7 +76,7 @@ module.exports = async (req, res) => {
           observacoes: r[10] || '',
           checkin: r[11] || '',
           checkout: r[12] || '',
-          status: r[13] || '',
+          status: normalizarStatus(r[13]),
           dataProposta: r[14] || '',
           telefone: r[16] || '',
           cidade: r[17] || '',

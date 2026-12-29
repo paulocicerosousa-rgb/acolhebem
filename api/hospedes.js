@@ -67,7 +67,8 @@ module.exports = async (req, res) => {
       await sheets.spreadsheets.values.append({
         spreadsheetId: spreadsheetId,
         range: 'Hospedes!A:G',
-        valueInputOption: 'USER_ENTERED',
+        // RAW: dado do usuário nunca vira fórmula na planilha
+        valueInputOption: 'RAW',
         resource: {
           values: [linha]
         }
@@ -106,7 +107,8 @@ module.exports = async (req, res) => {
       await sheets.spreadsheets.values.update({
         spreadsheetId: spreadsheetId,
         range: `Hospedes!A${linhaIndex + 1}:G${linhaIndex + 1}`,
-        valueInputOption: 'USER_ENTERED',
+        // RAW: dado do usuário nunca vira fórmula na planilha
+        valueInputOption: 'RAW',
         resource: {
           values: [[
             body.id,

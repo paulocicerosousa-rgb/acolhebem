@@ -28,3 +28,16 @@ token é consultado na Planilha Master. Sem token ou com token inválido:
 ```sh
 npm test
 ```
+
+## Convenções de dados
+
+- **Status de reserva** são canônicos (`lib/status.js`): `Reservado`,
+  `Pré-Reserva`, `Confirmado`, `Liquidado`, `Cortesia`, `Check-in`,
+  `Check-out`, `No-show`, `Cancelado`, `Expirado`. Grafias legadas da
+  planilha (ex.: `Líquidado`, `cancelada`) são normalizadas na leitura;
+  `Cancelado`, `Expirado` e `No-show` não ocupam quarto.
+- **Telefone e cidade** do hóspede vão nos campos próprios da reserva
+  (colunas Q/R) e da aba `Hospedes` (C/D) — não nas observações.
+- **Escrita nas planilhas** usa `RAW`: texto do usuário nunca vira
+  fórmula. **Exibição** no front passa por `escHtml` antes de qualquer
+  `innerHTML`.

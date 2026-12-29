@@ -1,5 +1,6 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
+const { normalizarStatus, statusAtivo } = require('../lib/status');
 const QUARTOS = [1,2,3,4,5,6,7,8,9,10,11,12,14,15,16,17,18,19,20,21];
 
 function parseDateBR(str) {
@@ -33,7 +34,8 @@ module.exports = async (req, res) => {
     });
 
     const rows = (response.data.values || []).slice(1);
-    const ativas = rows.filter(r => r[1] && r[13] !== 'Expirado');
+    // Cancelada/expirada/no-show não bloqueia o quarto (grafias legadas incluídas)
+    const ativas = rows.filter(r => r[1] && statusAtivo(r[13]));
 
     const resultado = QUARTOS.map(quarto => {
       const conflitos = ativas.filter(r => {
@@ -45,7 +47,7 @@ module.exports = async (req, res) => {
       });
       if (conflitos.length === 0) return { quarto, status: 'LIVRE' };
       const c = conflitos[0];
-      return { quarto, status: 'OCUPADO', hospede: c[1], checkin: c[11], checkout: c[12], tipoCama: c[6], adultos: c[8], statusReserva: c[13] };
+      return { quarto, status: 'OCUPADO', hospede: c[1], checkin: c[11], checkout: c[12], tipoCama: c[6], adultos: c[8], statusReserva: normalizarStatus(c[13]) };
     });
 
     return res.status(200).json({

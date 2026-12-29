@@ -68,7 +68,8 @@ module.exports = async (req, res) => {
       await sheets.spreadsheets.values.append({
         spreadsheetId: spreadsheetId,
         range: 'Logbook!A:D',
-        valueInputOption: 'USER_ENTERED',
+        // RAW: dado do usuário nunca vira fórmula na planilha
+        valueInputOption: 'RAW',
         resource: {
           values: [linha]
         }
