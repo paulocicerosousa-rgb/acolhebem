@@ -1,4 +1,5 @@
-const { sheets, obterPlanilhaIdPorEmail } = require('./_sheets');
+const { sheets } = require('./_sheets');
+const { aplicarCors, autenticar } = require('./_auth');
 
 function parseDateBR(str) {
   if (!str) return null;
@@ -10,20 +11,16 @@ function parseDateBR(str) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-email');
+  aplicarCors(req, res, 'GET, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   try {
+    const sessao = await autenticar(req, res);
+    if (!sessao) return;
+    const spreadsheetId = sessao.spreadsheetId;
+
     const { data } = req.query;
     if (!data) return res.status(400).json({ error: 'Informe a data' });
-
-    // 🌐 Captura o e-mail do hotel logado (via Header, Query String ou Body)
-    const email = req.headers['x-user-email'] || req.query.email || (req.body && req.body.email);
-
-    // 🧭 Roteamento inteligente: descobre qual planilha deve abrir
-    const spreadsheetId = await obterPlanilhaIdPorEmail(email);
 
     const dtConsulta = new Date(data);
     

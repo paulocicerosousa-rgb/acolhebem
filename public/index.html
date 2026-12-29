@@ -920,6 +920,56 @@ tr:hover td{background:#fafafa}
 <script>
 const API = 'https://acolhebem-delta.vercel.app'
 
+// ===== AUTENTICAÇÃO =====
+// O ID token do Google (validade de ~1 hora) fica guardado só nesta aba
+// (sessionStorage) e vai em todas as chamadas à API. O servidor verifica
+// o token com o Google e descobre o hotel pelo e-mail verificado — o
+// navegador não manda mais o e-mail solto, que qualquer um podia forjar.
+let tokenGoogle = sessionStorage.getItem('AcolheBem_TokenGoogle') || '';
+
+function guardarTokenGoogle(token) {
+  tokenGoogle = token || '';
+  if (tokenGoogle) sessionStorage.setItem('AcolheBem_TokenGoogle', tokenGoogle);
+  else sessionStorage.removeItem('AcolheBem_TokenGoogle');
+}
+
+let pedindoLoginDeNovo = false;
+function sessaoExpirou(mensagem) {
+  guardarTokenGoogle('');
+  document.getElementById('page-login').style.removeProperty('display');
+  document.getElementById('page-login').style.display = 'flex';
+  if (!pedindoLoginDeNovo) {
+    pedindoLoginDeNovo = true;
+    showToast(mensagem || 'Sua sessão expirou. Faça login novamente.', 'error');
+    setTimeout(() => { pedindoLoginDeNovo = false; }, 4000);
+  }
+  // Tenta renovar sem sair da tela (One Tap); se não der, o botão de
+  // login continua visível na tela de login.
+  if (window.google && google.accounts && google.accounts.id) {
+    google.accounts.id.prompt();
+  }
+}
+
+// fetch com o token do Google. Em 401 (sessão expirada/inválida) volta
+// para a tela de login; em 403 avisa que o e-mail não está cadastrado.
+async function apiFetch(url, opcoes = {}) {
+  const headers = { ...(opcoes.headers || {}) };
+  delete headers['x-user-email'];
+  if (tokenGoogle) headers['Authorization'] = 'Bearer ' + tokenGoogle;
+  const resp = await fetch(url, { ...opcoes, headers });
+  if (resp.status === 401) sessaoExpirou();
+  if (resp.status === 403) {
+    showToast('Este e-mail não está cadastrado no AcolheBem. Fale com o administrador.', 'error');
+  }
+  return resp;
+}
+
+async function fetchJSON(caminho) {
+  const resp = await apiFetch(API + caminho);
+  if (!resp.ok) throw new Error('Erro ' + resp.status + ' ao chamar ' + caminho);
+  return resp.json();
+}
+
 // ===== NAVEGAÇÃO =====
 function showPage(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -1008,14 +1058,18 @@ function calcTotal() {
 }
 // Função que será chamada automaticamente assim que o usuário escolher a conta Google
 function manipularLoginGoogle(resposta) {
-  // O Google envia um token encriptado seguro com os dados do usuário
-  const dadosToken = JSON.parse(atob(resposta.credential.split('.')[1]));
+  // O Google envia um ID token assinado. Aqui ele é só lido para mostrar
+  // o nome na tela; quem verifica a assinatura é o servidor, a cada
+  // chamada à API.
+  const payloadB64 = resposta.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  const dadosToken = JSON.parse(decodeURIComponent(escape(atob(payloadB64))));
   const emailLogado = dadosToken.email;
 
-  console.log("Usuário logado com sucesso:", emailLogado);
-
   if (emailLogado) {
-    // 💾 Guarda o e-mail com segurança no navegador do usuário
+    // Guarda o token para enviar às APIs e o e-mail só para exibição
+    // (ex.: dados do hotel no comprovante). O servidor não confia neste
+    // e-mail: ele usa o e-mail de dentro do token verificado.
+    guardarTokenGoogle(resposta.credential);
     localStorage.setItem('AcolheBem_EmailHotel', emailLogado);
 
     // Esconde a tela de login e ativa o painel principal
@@ -1101,9 +1155,8 @@ async function salvarReserva(e) {
 
   // 🛡️ TRAVA DE SEGURANÇA CONTRA OVERBOOKING (BLINDADA)
   try {
-    const respCheck = await fetch(`${API}/api/disponibilidade?checkin=${checkin}&checkout=${checkout}&_=${Date.now()}`, {
+    const respCheck = await apiFetch(`${API}/api/disponibilidade?checkin=${checkin}&checkout=${checkout}&_=${Date.now()}`, {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 });
     const dataCheck = await respCheck.json();
@@ -1148,11 +1201,10 @@ async function salvarReserva(e) {
   };
 
   try {
-   const resp = await fetch(API + '/api/reservas', {
+   const resp = await apiFetch(API + '/api/reservas', {
       method: 'POST',
       headers: { 
         'Content-Type': 'application/json',
-        'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || '' // 🧭 Direciona para a planilha certa
       },
       body: JSON.stringify(reserva),
     });
@@ -1249,9 +1301,8 @@ async function pesquisarDisponibilidade() {
   area.innerHTML = '<div class="loading"><i class="ti ti-loader ti-spin"></i>Verificando disponibilidade...</div>';
 
   try {
-    const resp = await fetch(`${API}/api/disponibilidade?checkin=${ci}&checkout=${co}`, {
+    const resp = await apiFetch(`${API}/api/disponibilidade?checkin=${ci}&checkout=${co}`, {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 });
     const data = await resp.json();
@@ -1354,9 +1405,8 @@ async function renderMapa() {
 
   // Busca reservas
   try {
-    const resp = await fetch(API + '/api/reservas', {
+    const resp = await apiFetch(API + '/api/reservas', {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 });
     const data = await resp.json();
@@ -1458,9 +1508,8 @@ async function carregarCafe() {
   area.innerHTML = '<div class="loading"><i class="ti ti-loader ti-spin"></i>Carregando...</div>';
 
   try {
-    const resp = await fetch(`${API}/api/cafe?data=${data}`, {
+    const resp = await apiFetch(`${API}/api/cafe?data=${data}`, {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 });
     const d = await resp.json();
@@ -1520,9 +1569,8 @@ async function carregarProjecao7Dias() {
       d.setDate(d.getDate() + i);
       const dataStr = d.toISOString().split('T')[0];
       datas.push(dataStr);
-      promessas.push(fetch(`${API}/api/cafe?data=${dataStr}`, {
+      promessas.push(apiFetch(`${API}/api/cafe?data=${dataStr}`, {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 }).then(r => r.json()));
     }
@@ -1608,9 +1656,8 @@ async function carregarGovernanca() {
   document.getElementById('govDataPill').textContent = `${dias[dt.getDay()]}, ${dt.getDate()} de ${meses[dt.getMonth()]}`;
 
   try {
-    const resp = await fetch(API + '/api/reservas', {
+    const resp = await apiFetch(API + '/api/reservas', {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 });
     const data = await resp.json();
@@ -1743,9 +1790,8 @@ document.getElementById('modalOverlay').addEventListener('click', function(e) {
   async function carregarHospedes() {
     try {
 
-        const resp = await fetch(API + '/api/hospedes', {
+        const resp = await apiFetch(API + '/api/hospedes', {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 });
         const json = await resp.json();
@@ -1793,9 +1839,8 @@ document.getElementById('modalOverlay').addEventListener('click', function(e) {
 }
   async function editarHospede(id) {
 
-   const resp = await fetch(API + '/api/hospedes', {
+   const resp = await apiFetch(API + '/api/hospedes', {
   headers: {
-    'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || ''
   }
 });
     const json = await resp.json();
@@ -1845,13 +1890,12 @@ document.getElementById('modalOverlay').addEventListener('click', function(e) {
 
     try {
 
-        const resp = await fetch(
+        const resp = await apiFetch(
       API + '/api/hospedes',
       {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-email': localStorage.getItem('AcolheBem_EmailHotel') || '' // 🧭 Passaporte do hotel
         },
         body: JSON.stringify({
           id,
@@ -1970,9 +2014,9 @@ async function carregarPainelReservas() {
   const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
   
   try {
-    const resp = await fetch(API + '/api/reservas', {
+    const resp = await apiFetch(API + '/api/reservas', {
       method: 'GET',
-      headers: { 'x-user-email': emailHotel }
+      headers: {}
     });
     
     const json = await resp.json();
@@ -2015,11 +2059,10 @@ async function liquidarReserva(id) {
   const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
   
   try {
-    const resp = await fetch(API + '/api/reservas', {
+    const resp = await apiFetch(API + '/api/reservas', {
       method: 'PUT',
       headers: { 
         'Content-Type': 'application/json',
-        'x-user-email': emailHotel
       },
       body: JSON.stringify({ id: id, status: 'Liquidado' })
     });
@@ -2051,8 +2094,8 @@ async function verificarCortesia() {
   const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
 
   try {
-    const resp = await fetch(API + '/api/hospedes', {
-      headers: { 'x-user-email': emailHotel }
+    const resp = await apiFetch(API + '/api/hospedes', {
+      headers: {}
     });
     const json = await resp.json();
 
@@ -2087,9 +2130,9 @@ async function carregarLogbook() {
   container.innerHTML = '<p>Carregando ocorrências...</p>';
 
   try {
-    const resp = await fetch(API + '/api/logbook', {
+    const resp = await apiFetch(API + '/api/logbook', {
       method: 'GET',
-      headers: { 'x-user-email': emailHotel }
+      headers: {}
     });
     const json = await resp.json();
 
@@ -2136,11 +2179,10 @@ async function salvarLogbook() {
   }
 
   try {
-    const resp = await fetch(API + '/api/logbook', {
+    const resp = await apiFetch(API + '/api/logbook', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-email': emailHotel
       },
       body: JSON.stringify({
         responsavel: recep,      // Envia o nome digitado na propriedade correta
@@ -2194,13 +2236,13 @@ function atualizarResumoVendaSnack() {
 
 async function carregarModuloSnacks() {
   const emailHotel = localStorage.getItem('AcolheBem_EmailHotel') || '';
-  const headers = { 'x-user-email': emailHotel };
+  const headers = {};
 
   try {
     const [respProd, respVendas, respRes] = await Promise.all([
-      fetch(API + '/api/snacks?tipo=produtos', { headers }).then(r => r.json()),
-      fetch(API + '/api/snacks?tipo=vendas', { headers }).then(r => r.json()),
-      fetch(API + '/api/reservas', { headers }).then(r => r.json())
+      apiFetch(API + '/api/snacks?tipo=produtos', { headers }).then(r => r.json()),
+      apiFetch(API + '/api/snacks?tipo=vendas', { headers }).then(r => r.json()),
+      apiFetch(API + '/api/reservas', { headers }).then(r => r.json())
     ]);
 
     snacksProdutosCache = (respProd && respProd.data) ? respProd.data : [];
@@ -2318,9 +2360,9 @@ async function salvarProdutoSnack() {
     return;
   }
 
-  const resp = await fetch(API + '/api/snacks', {
+  const resp = await apiFetch(API + '/api/snacks', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-user-email': emailHotel },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ acao: 'salvar_produto', categoria, nome, preco, estoqueComprado })
   });
   const json = await resp.json();
@@ -2353,9 +2395,9 @@ async function registrarVendaSnack() {
 
   const [idReserva, hospedeQuarto] = resVal.split('|');
 
-  const resp = await fetch(API + '/api/snacks', {
+  const resp = await apiFetch(API + '/api/snacks', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-user-email': emailHotel },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       acao: 'registrar_venda',
       idReserva,
@@ -2509,9 +2551,9 @@ async function buscarCheckin() {
 
   try {
     const url = `${baseApi}/api/checkin?busca=${encodeURIComponent(busca)}&_=${Date.now()}`;
-    const resp = await fetch(url, {
+    const resp = await apiFetch(url, {
       method: 'GET',
-      headers: { 'x-user-email': emailHotel }
+      headers: {}
     });
     const json = await resp.json();
 
@@ -2596,11 +2638,10 @@ async function salvarCpfCheckin(idx) {
   msgEl.style.color = '#555';
 
   try {
-    const resp = await fetch(`${baseApi}/api/checkin`, {
+    const resp = await apiFetch(`${baseApi}/api/checkin`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-email': emailHotel
       },
       body: JSON.stringify({
         id: r.id,

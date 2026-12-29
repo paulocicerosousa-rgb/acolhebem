@@ -1,17 +1,17 @@
-const { sheets, obterPlanilhaIdPorEmail } = require('./_sheets');
+const { sheets } = require('./_sheets');
+const { aplicarCors, autenticar } = require('./_auth');
 
 module.exports = async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-email');
+  aplicarCors(req, res, 'GET, POST, OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
   try {
-    const email = req.headers['x-user-email'] || req.query.email || (req.body && req.body.email);
-    const spreadsheetId = await obterPlanilhaIdPorEmail(email);
+    const sessao = await autenticar(req, res);
+    if (!sessao) return;
+    const spreadsheetId = sessao.spreadsheetId;
 
     // ==========================================
     // 1. LISTAR OCORRÊNCIAS (GET)
