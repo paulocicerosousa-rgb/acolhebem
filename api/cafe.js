@@ -1,5 +1,6 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
+const { normalizarStatus, statusAtivo } = require('../lib/status');
 
 function parseDateBR(str) {
   if (!str) return null;
@@ -33,7 +34,7 @@ module.exports = async (req, res) => {
     const hospedes = rows
       .filter(r => {
         if (!r[1]) return false;
-        if (r[13] === 'Expirado') return false;
+        if (!statusAtivo(r[13])) return false; // cancelada/expirada/no-show não toma café
         const ci = parseDateBR(r[11]);
         const co = parseDateBR(r[12]);
         if (!ci || !co) return false;
@@ -44,7 +45,7 @@ module.exports = async (req, res) => {
         quarto: r[7],
         adultos: parseInt(r[8]) || 0,
         criancas: parseInt(r[9]) || 0,
-        status: r[13],
+        status: normalizarStatus(r[13]),
       }))
       .sort((a,b) => Number(a.quarto) - Number(b.quarto));
 

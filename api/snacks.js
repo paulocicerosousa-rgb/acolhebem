@@ -143,7 +143,8 @@ module.exports = async (req, res) => {
           await sheets.spreadsheets.values.update({
             spreadsheetId,
             range: `Produtos_Estoque!B${linhaPlanilha}:E${linhaPlanilha}`,
-            valueInputOption: 'USER_ENTERED',
+            // RAW: dado do usuário nunca vira fórmula na planilha
+            valueInputOption: 'RAW',
             resource: {
               values: [[
                 categoria || linhaAtual[1] || 'Snacks',
@@ -161,7 +162,8 @@ module.exports = async (req, res) => {
         await sheets.spreadsheets.values.append({
           spreadsheetId,
           range: 'Produtos_Estoque!A:E',
-          valueInputOption: 'USER_ENTERED',
+          // RAW: dado do usuário nunca vira fórmula na planilha
+          valueInputOption: 'RAW',
           resource: {
             values: [[nextId, categoria, nome, preco, estoqueComprado]]
           }
@@ -242,7 +244,8 @@ module.exports = async (req, res) => {
         await sheets.spreadsheets.values.append({
           spreadsheetId,
           range: 'Vendas_Consumo!A:K',
-          valueInputOption: 'USER_ENTERED',
+          // RAW: dado do usuário nunca vira fórmula na planilha
+          valueInputOption: 'RAW',
           resource: {
             values: [novaLinha]
           }

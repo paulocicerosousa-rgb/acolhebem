@@ -1,5 +1,11 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
+const { STATUS, normalizarStatus } = require('../lib/status');
+const {
+  montarLinhaReserva,
+  montarLinhaHospedeNovo,
+  montarLinhaHospedeRecorrente,
+} = require('../lib/reserva-dados');
 
 // 🧹 Função para remover acentos, espaços extras e padronizar o nome
 function limparTexto(texto) {
@@ -50,7 +56,7 @@ module.exports = async (req, res) => {
           observacoes: r[10] || '',
           checkin: r[11] || '',
           checkout: r[12] || '',
-          status: r[13] || '',
+          status: normalizarStatus(r[13]), // grafia legada (ex.: Líquidado) vira canônica
           dataProposta: r[14] || '',
           telefone: r[16] || '',
           cidade: r[17] || ''
@@ -76,31 +82,13 @@ module.exports = async (req, res) => {
       const nextId = (resp.data.values || []).length;
       const hoje = new Date().toLocaleDateString('pt-BR');
 
-      const linha = [
-        nextId,
-        body.hospede || '',
-        body.valorDiaria || '',
-        body.valorEntrada || '',
-        body.formaPagamento || '',
-        body.valorTotal || '',
-        body.tipoCama || '',
-        body.quarto || '',
-        body.adultos || '',
-        body.criancas || '',
-        body.observacoes || '',
-        body.checkin || '',
-        body.checkout || '',
-        body.status || 'Reservado',
-        hoje,
-        '',
-        body.telefone || '',
-        body.cidade || ''
-      ];
+      const linha = montarLinhaReserva(body, nextId, hoje);
 
       await sheets.spreadsheets.values.append({
         spreadsheetId: spreadsheetId,
         range: 'Base de Reservas!A:R',
-        valueInputOption: 'USER_ENTERED',
+        // RAW: dado do usuário nunca vira fórmula na planilha
+        valueInputOption: 'RAW',
         resource: {
           values: [linha]
         }
@@ -127,46 +115,21 @@ module.exports = async (req, res) => {
         await sheets.spreadsheets.values.append({
           spreadsheetId: spreadsheetId,
           range: 'Hospedes!A:H',
-          valueInputOption: 'USER_ENTERED',
+          // RAW: dado do usuário nunca vira fórmula na planilha
+          valueInputOption: 'RAW',
           resource: {
-            values: [[
-              novoHospedeId,
-              body.hospede || '',
-              body.telefone || '',
-              body.cidade || '',
-              '',     // Email
-              hoje,   // DataCadastro
-              1,      // TotalHospedagem
-              hoje    // UltimaHospedagem
-            ]]
+            values: [montarLinhaHospedeNovo(body, novoHospedeId, hoje)]
           }
         });
       } else {
         // HÓSPEDE RECORRENTE
-        const h = hospedes[linhaIndex];
-        const totalAnterior = parseInt(h[6]) || 0;
-        const novoTotal = totalAnterior + 1;
-        
-        const telefoneAtualizado = body.telefone || h[2] || '';
-        const cidadeAtualizada = body.cidade || h[3] || '';
-
         await sheets.spreadsheets.values.update({
           spreadsheetId: spreadsheetId,
           range: `Hospedes!A${linhaIndex + 2}:J${linhaIndex + 2}`,
-          valueInputOption: 'USER_ENTERED',
+          // RAW: dado do usuário nunca vira fórmula na planilha
+          valueInputOption: 'RAW',
           resource: {
-            values: [[
-              h[0] || '',             
-              h[1] || '',             
-              telefoneAtualizado,     
-              cidadeAtualizada,       
-              h[4] || '',             
-              h[5] || '',             
-              novoTotal,              
-              hoje,                   
-              h[8] || '',             
-              h[9] || ''              
-            ]]
+            values: [montarLinhaHospedeRecorrente(body, hospedes[linhaIndex], hoje)]
           }
         });
       }
@@ -203,9 +166,10 @@ module.exports = async (req, res) => {
       await sheets.spreadsheets.values.update({
         spreadsheetId: spreadsheetId,
         range: `Base de Reservas!N${linhaIndex + 1}`,
-        valueInputOption: 'USER_ENTERED',
+        // RAW: dado do usuário nunca vira fórmula na planilha
+        valueInputOption: 'RAW',
         resource: {
-          values: [[ body.status || 'Liquidado' ]]
+          values: [[ normalizarStatus(body.status) || STATUS.LIQUIDADO ]]
         }
       });
 

@@ -920,6 +920,46 @@ tr:hover td{background:#fafafa}
 <script>
 const API = 'https://acolhebem-delta.vercel.app'
 
+// ===== SEGURANÇA DE EXIBIÇÃO E STATUS =====
+// Todo dado que vem da planilha ou do usuário passa por escHtml antes de
+// entrar em innerHTML: nome/observação com <script> ou <img onerror>
+// aparece como texto, nunca executa no navegador da recepção.
+function escHtml(texto) {
+  return String(texto == null ? '' : texto)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// Status canônicos (mesmos de lib/status.js no servidor). Grafias legadas
+// da planilha — "Líquidado" com acento, "cancelada" no feminino — são
+// reconhecidas aqui também, para nenhum filtro perder registro antigo.
+const STATUS_ALIASES = {
+  'reservado': 'Reservado', 'reservada': 'Reservado',
+  'pre-reserva': 'Pré-Reserva', 'prereserva': 'Pré-Reserva',
+  'confirmado': 'Confirmado', 'confirmada': 'Confirmado',
+  'liquidado': 'Liquidado', 'liquidada': 'Liquidado',
+  'cortesia': 'Cortesia',
+  'check-in': 'Check-in', 'checkin': 'Check-in',
+  'check-out': 'Check-out', 'checkout': 'Check-out',
+  'no-show': 'No-show', 'noshow': 'No-show',
+  'cancelado': 'Cancelado', 'cancelada': 'Cancelado',
+  'expirado': 'Expirado', 'expirada': 'Expirado'
+};
+function normalizarStatus(valor) {
+  const texto = String(valor || '').trim();
+  if (!texto) return '';
+  const chave = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .trim().toLowerCase().replace(/[\s_]+/g, '-');
+  return STATUS_ALIASES[chave] || texto;
+}
+// Cancelada, expirada e no-show não ocupam quarto nem contam como ativa.
+function statusAtivo(valor) {
+  return !['Cancelado', 'Expirado', 'No-show'].includes(normalizarStatus(valor));
+}
+
 // ===== AUTENTICAÇÃO =====
 // O ID token do Google (validade de ~1 hora) fica guardado só nesta aba
 // (sessionStorage) e vai em todas as chamadas à API. O servidor verifica
@@ -1024,9 +1064,10 @@ async function carregarRelatorios() {
     const data = await fetchJSON('/api/reservas');
     const reservas = Array.isArray(data.data) ? data.data : [];
     const hojeBR = fmtBR(hoje());
-    const chegadas = reservas.filter(r => r.checkin === hojeBR).length;
-    const saidas = reservas.filter(r => r.checkout === hojeBR).length;
-    const confirmadas = reservas.filter(r => String(r.status || '').toLowerCase() !== 'cancelada').length;
+    const ativas = reservas.filter(r => statusAtivo(r.status));
+    const chegadas = ativas.filter(r => r.checkin === hojeBR).length;
+    const saidas = ativas.filter(r => r.checkout === hojeBR).length;
+    const confirmadas = ativas.length;
     area.innerHTML = `<div class="cards-grid cards-4"><div class="card"><div class="card-label">Reservas cadastradas</div><div class="card-val">${reservas.length}</div></div><div class="card card-green"><div class="card-label">Confirmadas</div><div class="card-val">${confirmadas}</div></div><div class="card card-orange"><div class="card-label">Check-ins hoje</div><div class="card-val">${chegadas}</div></div><div class="card card-red"><div class="card-label">Check-outs hoje</div><div class="card-val">${saidas}</div></div></div><div class="form-section" style="margin-top:14px;padding:14px;color:var(--text2);font-size:12px">Relatório somente leitura. Nenhuma alteração é feita nos dados.</div>`;
   } catch (e) { area.innerHTML = '<div class="loading"><i class="ti ti-alert-circle"></i>Não foi possível carregar os indicadores.</div>'; console.error(e); }
 }
@@ -1180,9 +1221,11 @@ async function salvarReserva(e) {
   const diaria = parseFloat(document.getElementById('valorDiaria').value) || 0;
   const totalCalculado = diaria > 0 ? noites * diaria : 0;
 
-  // Guarda o telefone de forma inteligente no início das observações
-  const obsCampo = document.getElementById('observacoes').value.trim();
-  const observacoesFinal = `[Whats: ${telefone}] ${obsCampo}`.trim();
+  // Telefone e cidade vão nos campos próprios da reserva (colunas Q/R e
+  // aba Hospedes). Antes o telefone ia embutido nas observações e as
+  // colunas próprias ficavam vazias.
+  const cidade = document.getElementById('cidade').value.trim();
+  const observacoesFinal = document.getElementById('observacoes').value.trim();
 
   const reserva = {
     hospede,
@@ -1198,6 +1241,8 @@ async function salvarReserva(e) {
     formaPagamento: document.getElementById('formaPagamento').value,
     valorTotal: totalCalculado || '',
     observacoes: observacoesFinal,
+    telefone,
+    cidade,
   };
 
   try {
@@ -1309,12 +1354,13 @@ async function pesquisarDisponibilidade() {
 
     if (!data.success) throw new Error(data.error);
 
+    disponibilidadeCache = data.quartos;
     let html = '<div class="avail-grid">';
-    for (const q of data.quartos) {
+    data.quartos.forEach((q, idx) => {
       const isLivre = q.status === 'LIVRE';
-      html += `<div class="avail-card" onclick="${isLivre ? `reservarQuartoLivre(${q.quarto},'${ci}','${co}')` : `verDetalhesOcupado(${JSON.stringify(q).replace(/"/g,"'")})`}">
+      html += `<div class="avail-card" onclick="${isLivre ? `reservarQuartoLivre(${Number(q.quarto) || 0},'${ci}','${co}')` : `verDetalhesOcupadoIdx(${idx})`}">
         <div class="avail-header ${isLivre ? 'livre' : 'ocupado'}">
-          <span class="avail-room ${isLivre ? 'livre' : 'ocupado'}">Quarto ${q.quarto}</span>
+          <span class="avail-room ${isLivre ? 'livre' : 'ocupado'}">Quarto ${escHtml(q.quarto)}</span>
           <span class="badge ${isLivre ? 'badge-green' : 'badge-red'}">${isLivre ? 'Livre' : 'Ocupado'}</span>
         </div>
         <div class="avail-body">
@@ -1323,15 +1369,15 @@ async function pesquisarDisponibilidade() {
                <button class="btn btn-success" style="width:100%;margin-top:8px;font-size:12px">
                  <i class="ti ti-calendar-plus" style="font-size:13px"></i> Reservar agora
                </button>`
-            : `<div class="avail-info"><i class="ti ti-user"></i>${q.hospede}</div>
-               <div class="avail-info"><i class="ti ti-calendar"></i>${q.checkin} → ${q.checkout}</div>
+            : `<div class="avail-info"><i class="ti ti-user"></i>${escHtml(q.hospede)}</div>
+               <div class="avail-info"><i class="ti ti-calendar"></i>${escHtml(q.checkin)} → ${escHtml(q.checkout)}</div>
                <button class="btn btn-danger" style="width:100%;margin-top:8px;font-size:12px">
                  <i class="ti ti-eye" style="font-size:13px"></i> Ver detalhes
                </button>`
           }
         </div>
       </div>`;
-    }
+    });
     html += '</div>';
     area.innerHTML = html;
 
@@ -1352,16 +1398,21 @@ function reservarQuartoLivre(quarto, checkin, checkout) {
   calcTotal();
 }
 
+let disponibilidadeCache = [];
+function verDetalhesOcupadoIdx(idx) {
+  const q = disponibilidadeCache[idx];
+  if (q) verDetalhesOcupado(q);
+}
 function verDetalhesOcupado(q) {
   document.getElementById('modalBox').innerHTML = `
     <div class="modal-header occ">
-      <span class="modal-title occ"><i class="ti ti-door" style="font-size:14px;vertical-align:-2px"></i> Quarto ${q.quarto} — Ocupado</span>
+      <span class="modal-title occ"><i class="ti ti-door" style="font-size:14px;vertical-align:-2px"></i> Quarto ${escHtml(q.quarto)} — Ocupado</span>
       <button class="modal-close" style="color:var(--red)" onclick="closeModal()"><i class="ti ti-x"></i></button>
     </div>
     <div class="modal-body">
-      <div class="modal-row"><i class="ti ti-user"></i><div><div class="modal-row-label">Hóspede</div><div class="modal-row-val">${q.hospede}</div></div></div>
-      <div class="modal-row"><i class="ti ti-calendar"></i><div><div class="modal-row-label">Período</div><div class="modal-row-val">${q.checkin} → ${q.checkout}</div></div></div>
-      <div class="modal-row"><i class="ti ti-tag"></i><div><div class="modal-row-label">Status</div><div class="modal-row-val">${q.statusReserva || '—'}</div></div></div>
+      <div class="modal-row"><i class="ti ti-user"></i><div><div class="modal-row-label">Hóspede</div><div class="modal-row-val">${escHtml(q.hospede)}</div></div></div>
+      <div class="modal-row"><i class="ti ti-calendar"></i><div><div class="modal-row-label">Período</div><div class="modal-row-val">${escHtml(q.checkin)} → ${escHtml(q.checkout)}</div></div></div>
+      <div class="modal-row"><i class="ti ti-tag"></i><div><div class="modal-row-label">Status</div><div class="modal-row-val">${escHtml(normalizarStatus(q.statusReserva) || '—')}</div></div></div>
     </div>
     <div class="modal-footer"><button class="btn btn-secondary" style="flex:1" onclick="closeModal()">Fechar</button></div>`;
   document.getElementById('modalOverlay').classList.add('show');
@@ -1389,6 +1440,7 @@ function parseBR(s) {
 function getStatus(room, day) {
   const d = new Date(mapaYear, mapaMonth, day);
   for (const r of reservasCache) {
+    if (!statusAtivo(r.status)) continue; // cancelada/expirada/no-show libera o quarto
     if (String(r.quarto).trim() !== String(room)) continue;
     const ci = parseBR(r.checkin), co = parseBR(r.checkout);
     if (!ci || !co) continue;
@@ -1486,11 +1538,11 @@ function mapaClickOcupado(room, day) {
       <button class="modal-close" style="color:var(--red)" onclick="closeModal()"><i class="ti ti-x"></i></button>
     </div>
     <div class="modal-body">
-      <div class="modal-row"><i class="ti ti-user"></i><div><div class="modal-row-label">Hóspede</div><div class="modal-row-val">${r.hospede}</div></div></div>
-      <div class="modal-row"><i class="ti ti-calendar"></i><div><div class="modal-row-label">Período</div><div class="modal-row-val">${r.checkin} → ${r.checkout}</div></div></div>
-      <div class="modal-row"><i class="ti ti-bed"></i><div><div class="modal-row-label">Tipo de cama</div><div class="modal-row-val">${r.tipoCama || '—'}</div></div></div>
+      <div class="modal-row"><i class="ti ti-user"></i><div><div class="modal-row-label">Hóspede</div><div class="modal-row-val">${escHtml(r.hospede)}</div></div></div>
+      <div class="modal-row"><i class="ti ti-calendar"></i><div><div class="modal-row-label">Período</div><div class="modal-row-val">${escHtml(r.checkin)} → ${escHtml(r.checkout)}</div></div></div>
+      <div class="modal-row"><i class="ti ti-bed"></i><div><div class="modal-row-label">Tipo de cama</div><div class="modal-row-val">${escHtml(r.tipoCama || '—')}</div></div></div>
       <div class="modal-row"><i class="ti ti-users"></i><div><div class="modal-row-label">Hóspedes</div><div class="modal-row-val">${r.adultos || 0} adulto${r.adultos != 1 ? 's' : ''}${r.criancas > 0 ? ' · ' + r.criancas + ' criança' : ''}</div></div></div>
-      <div class="modal-row"><i class="ti ti-tag"></i><div><div class="modal-row-label">Status</div><div class="modal-row-val">${r.status}</div></div></div>
+      <div class="modal-row"><i class="ti ti-tag"></i><div><div class="modal-row-label">Status</div><div class="modal-row-val">${escHtml(normalizarStatus(r.status))}</div></div></div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" style="flex:1" onclick="closeModal()">Fechar</button>
@@ -1535,8 +1587,8 @@ async function carregarCafe() {
       html += '<div class="table-wrap"><table><thead><tr><th>Quarto</th><th>Hóspede</th><th>Adultos</th><th>Crianças</th><th>Total</th></tr></thead><tbody>';
       for (const h of d.hospedes) {
         html += `<tr>
-          <td><strong>${h.quarto}</strong></td>
-          <td>${h.hospede}</td>
+          <td><strong>${escHtml(h.quarto)}</strong></td>
+          <td>${escHtml(h.hospede)}</td>
           <td><span class="badge badge-green">${h.adultos} adulto${h.adultos !== 1 ? 's' : ''}</span></td>
           <td>${h.criancas > 0 ? `<span class="badge" style="background:#f3e5f5;color:#6a1b9a">${h.criancas} criança${h.criancas !== 1 ? 's' : ''}</span>` : '<span style="color:var(--text2)">—</span>'}</td>
           <td><strong>${h.adultos + h.criancas}</strong></td>
@@ -1622,7 +1674,7 @@ async function carregarProjecao7Dias() {
           const cr = parseInt(h.criancas) || 0;
           html += `
             <tr>
-              <td><strong>Quarto ${h.quarto}</strong></td>
+              <td><strong>Quarto ${escHtml(h.quarto)}</strong></td>
               <td><span class="badge badge-green">${ad}</span></td>
               <td>${cr > 0 ? `<span class="badge" style="background:#f3e5f5;color:#6a1b9a">${cr}</span>` : '<span style="color:var(--text2)">0</span>'}</td>
               <td><strong>${ad + cr}</strong></td>
@@ -1666,8 +1718,8 @@ async function carregarGovernanca() {
     const reservas = data.data;
     const todayBR = `${String(dt.getDate()).padStart(2,'0')}/${String(dt.getMonth()+1).padStart(2,'0')}/${dt.getFullYear()}`;
 
-    const checkouts = reservas.filter(r => r.checkout === todayBR);
-    const checkins  = reservas.filter(r => r.checkin  === todayBR);
+    const checkouts = reservas.filter(r => r.checkout === todayBR && statusAtivo(r.status));
+    const checkins  = reservas.filter(r => r.checkin  === todayBR && statusAtivo(r.status));
 
     document.getElementById('govCO').textContent = checkouts.length;
     document.getElementById('govCI').textContent = checkins.length;
@@ -1690,10 +1742,10 @@ async function carregarGovernanca() {
     } else {
       for (const r of checkouts) {
         html += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)">
-          <div style="width:32px;height:32px;background:#ffebee;border-radius:66px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--red);flex-shrink:0">${r.quarto}</div>
+          <div style="width:32px;height:32px;background:#ffebee;border-radius:66px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--red);flex-shrink:0">${escHtml(r.quarto)}</div>
           <div style="flex:1">
-            <div style="font-size:12px;font-weight:500">${r.hospede}</div>
-            <div style="font-size:11px;color:var(--text2)">${r.tipoCama || '—'} · ${r.adultos || 0} adulto${r.adultos != 1 ? 's' : ''}</div>
+            <div style="font-size:12px;font-weight:500">${escHtml(r.hospede)}</div>
+            <div style="font-size:11px;color:var(--text2)">${escHtml(r.tipoCama || '—')} · ${escHtml(r.adultos || 0)} adulto${r.adultos != 1 ? 's' : ''}</div>
           </div>
           <span style="font-size:11px;color:var(--red);font-weight:500">Saindo</span>
         </div>`;
@@ -1713,10 +1765,10 @@ async function carregarGovernanca() {
     } else {
       for (const r of checkins) {
         html += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)">
-          <div style="width:32px;height:32px;background:#e8f5e9;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--green);flex-shrink:0">${r.quarto}</div>
+          <div style="width:32px;height:32px;background:#e8f5e9;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--green);flex-shrink:0">${escHtml(r.quarto)}</div>
           <div style="flex:1">
-            <div style="font-size:12px;font-weight:500">${r.hospede}</div>
-            <div style="font-size:11px;color:var(--text2)">${r.tipoCama || '—'} · até ${r.checkout}</div>
+            <div style="font-size:12px;font-weight:500">${escHtml(r.hospede)}</div>
+            <div style="font-size:11px;color:var(--text2)">${escHtml(r.tipoCama || '—')} · até ${escHtml(r.checkout)}</div>
           </div>
           <span style="font-size:11px;color:var(--green);font-weight:500">Chegando</span>
         </div>`;
@@ -1738,13 +1790,13 @@ async function carregarGovernanca() {
       html += '<div style="padding:16px;text-align:center;color:var(--text2)">Nenhum quarto para limpar hoje</div>';
     } else {
       for (const r of checkouts) {
-        html += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)" id="lrow-${r.quarto}">
-          <div style="width:32px;height:32px;background:#fff8e1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#f57f17;flex-shrink:0" id="ldot-${r.quarto}">${r.quarto}</div>
+        html += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)" id="lrow-${escHtml(r.quarto)}">
+          <div style="width:32px;height:32px;background:#fff8e1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#f57f17;flex-shrink:0" id="ldot-${escHtml(r.quarto)}">${escHtml(r.quarto)}</div>
           <div style="flex:1">
-            <div style="font-size:12px;font-weight:500" id="lname-${r.quarto}">${r.hospede}</div>
-            <div style="font-size:11px;color:var(--text2)">${r.tipoCama || '—'} · Recolher enxoval</div>
+            <div style="font-size:12px;font-weight:500" id="lname-${escHtml(r.quarto)}">${escHtml(r.hospede)}</div>
+            <div style="font-size:11px;color:var(--text2)">${escHtml(r.tipoCama || '—')} · Recolher enxoval</div>
           </div>
-          <button class="btn btn-danger" style="font-size:12px" id="lbtn-${r.quarto}" onclick="toggleLimpeza('${r.quarto}',${checkouts.length})">⏳ Pendente</button>
+          <button class="btn btn-danger" style="font-size:12px" id="lbtn-${escHtml(r.quarto)}" onclick="toggleLimpeza('${escHtml(r.quarto)}',${checkouts.length})">⏳ Pendente</button>
         </div>`;
       }
     }
@@ -1809,13 +1861,13 @@ document.getElementById('modalOverlay').addEventListener('click', function(e) {
         json.data.forEach(h => {
         html += `
         <tr>
-        <td>${h.nome || ''}</td>
-        <td>${h.telefone || ''}</td>
-        <td>${h.cidade || ''}</td>
-        <td>🌟 ${h.totalHospedagem || 0}</td>
+        <td>${escHtml(h.nome || '')}</td>
+        <td>${escHtml(h.telefone || '')}</td>
+        <td>${escHtml(h.cidade || '')}</td>
+        <td>🌟 ${escHtml(h.totalHospedagem || 0)}</td>
         <td style="min-width:120px">
           <button class="btn btn-secondary"
-            onclick="editarHospede('${h.id}')">
+            onclick="editarHospede('${escHtml(h.id)}')">
           ✏️ Editar
           </button>
         </td>
@@ -2027,22 +2079,25 @@ async function carregarPainelReservas() {
       json.data.forEach(reserva => {
         let botaoAcao = ''; 
         
-        if (reserva.status === 'Liquidado') {
+        const statusReserva = normalizarStatus(reserva.status);
+        if (statusReserva === 'Liquidado') {
           botaoAcao = '<span style="color: green; font-weight: bold;">✅ Pago</span>'; 
-        } else if (reserva.status === 'Cortesia') {
+        } else if (statusReserva === 'Cortesia') {
           // Se for Cortesia, exibe um selo destacado e não mostra o botão de cobrança
           botaoAcao = '<span style="color: #155724; background-color: #d4edda; padding: 6px 12px; border-radius: 4px; font-weight: bold;">🎁 Cortesia</span>';
+        } else if (!statusAtivo(statusReserva)) {
+          botaoAcao = '<span style="color: #6c757d; font-weight: bold;">—</span>';
         } else {
-          // Para Reservado, Pré-Reserva ou qualquer outro, exibe o botão de cobrança
-          botaoAcao = `<button style="background-color: #28a745; color: white; padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer;" onclick="liquidarReserva('${reserva.id}')">💰 Liquidar 70%</button>`;
+          // Para Reservado, Pré-Reserva ou qualquer outro ativo, exibe o botão de cobrança
+          botaoAcao = `<button style="background-color: #28a745; color: white; padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer;" onclick="liquidarReserva('${escHtml(reserva.id)}')">💰 Liquidar 70%</button>`;
         }
         
         tbody.innerHTML += `
           <tr>
-            <td>${reserva.hospede}</td>
-            <td>${reserva.checkin}</td>
-            <td>${reserva.quarto}</td>
-            <td><strong>${reserva.status}</strong></td>
+            <td>${escHtml(reserva.hospede)}</td>
+            <td>${escHtml(reserva.checkin)}</td>
+            <td>${escHtml(reserva.quarto)}</td>
+            <td><strong>${escHtml(statusReserva)}</strong></td>
             <td>${botaoAcao}</td>
           </tr>
         `;
@@ -2141,8 +2196,8 @@ async function carregarLogbook() {
       json.data.forEach(item => {
         container.innerHTML += `
           <div style="background: #fff; border-left: 4px solid #007bff; padding: 12px; margin-bottom: 10px; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-            <small style="color: #6c757d;"><b>${item.dataHora}</b> - Por: <b>${item.recepconista}</b></small>
-            <p style="margin: 5px 0 0 0; font-size: 15px;">${item.ocorrencia}</p>
+            <small style="color: #6c757d;"><b>${escHtml(item.dataHora)}</b> - Por: <b>${escHtml(item.recepconista)}</b></small>
+            <p style="margin: 5px 0 0 0; font-size: 15px;">${escHtml(item.ocorrencia)}</p>
           </div>
         `;
       });
@@ -2250,15 +2305,15 @@ async function carregarModuloSnacks() {
     const reservas = (respRes && respRes.data) ? respRes.data : [];
 
     const selRes = document.getElementById('snackReservaSelect');
-    const ativas = reservas.filter(r => String(r.status || '').toLowerCase() !== 'cancelada' && String(r.status || '').toLowerCase() !== 'expirado');
+    const ativas = reservas.filter(r => statusAtivo(r.status));
     selRes.innerHTML = '<option value="">Selecione o hóspede / quarto...</option>' +
-      ativas.map(r => `<option value="${r.id}|${r.hospede} - Quarto ${r.quarto}">${r.hospede} (Quarto ${r.quarto}) - ${r.status}</option>`).join('');
+      ativas.map(r => `<option value="${escHtml(r.id)}|${escHtml(r.hospede)} - Quarto ${escHtml(r.quarto)}">${escHtml(r.hospede)} (Quarto ${escHtml(r.quarto)}) - ${escHtml(normalizarStatus(r.status))}</option>`).join('');
 
     const selProd = document.getElementById('snackProdutoSelect');
     selProd.innerHTML = '<option value="">Selecione o produto...</option>' +
       snacksProdutosCache.map(p => {
         const est = parseInt(p.estoqueAtual) || 0;
-        return `<option value="${p.nome}" ${est <= 0 ? 'disabled' : ''}>${p.nome} — R$ ${(parseFloat(p.preco) || 0).toFixed(2)} (Estoque: ${est})</option>`;
+        return `<option value="${escHtml(p.nome)}" ${est <= 0 ? 'disabled' : ''}>${escHtml(p.nome)} — R$ ${(parseFloat(p.preco) || 0).toFixed(2)} (Estoque: ${est})</option>`;
       }).join('');
 
     atualizarResumoVendaSnack();
@@ -2294,11 +2349,11 @@ function renderTabelaEstoqueSnacks() {
           const corEst = est < 5 ? 'color:#c62828; font-weight:700;' : 'color:#2e7d32; font-weight:700;';
           return `
             <tr style="border-top:1px solid #eee;">
-              <td style="padding:8px;">${p.categoria || ''}</td>
-              <td style="padding:8px;"><b>${p.nome}</b></td>
+              <td style="padding:8px;">${escHtml(p.categoria || '')}</td>
+              <td style="padding:8px;"><b>${escHtml(p.nome)}</b></td>
               <td style="padding:8px;">R$ ${(parseFloat(p.preco) || 0).toFixed(2)}</td>
-              <td style="padding:8px;">${p.estoqueInicial || 0}</td>
-              <td style="padding:8px;">${p.vendidos || 0}</td>
+              <td style="padding:8px;">${escHtml(p.estoqueInicial || 0)}</td>
+              <td style="padding:8px;">${escHtml(p.vendidos || 0)}</td>
               <td style="padding:8px; ${corEst}">${est}</td>
             </tr>
           `;
@@ -2330,14 +2385,14 @@ function renderListaVendasSnacks() {
         ${snacksVendasCache.slice().reverse().slice(0, 30).map(v => {
           const pago = String(v.statusPagamento || '').toLowerCase().includes('pago');
           const badge = pago
-            ? `<span style="color:#155724; background:#d4edda; padding:3px 8px; border-radius:12px; font-size:12px;">✅ ${v.statusPagamento}</span>`
-            : `<span style="color:#856404; background:#fff3cd; padding:3px 8px; border-radius:12px; font-size:12px;">⏳ ${v.statusPagamento}</span>`;
+            ? `<span style="color:#155724; background:#d4edda; padding:3px 8px; border-radius:12px; font-size:12px;">✅ ${escHtml(v.statusPagamento)}</span>`
+            : `<span style="color:#856404; background:#fff3cd; padding:3px 8px; border-radius:12px; font-size:12px;">⏳ ${escHtml(v.statusPagamento)}</span>`;
           return `
             <tr style="border-top:1px solid #eee;">
-              <td style="padding:8px;">${v.dataHora || ''}</td>
-              <td style="padding:8px;">${v.hospedeQuarto || ''}</td>
-              <td style="padding:8px;">${v.produto || ''}</td>
-              <td style="padding:8px;">${v.quantidade || 0}</td>
+              <td style="padding:8px;">${escHtml(v.dataHora || '')}</td>
+              <td style="padding:8px;">${escHtml(v.hospedeQuarto || '')}</td>
+              <td style="padding:8px;">${escHtml(v.produto || '')}</td>
+              <td style="padding:8px;">${escHtml(v.quantidade || 0)}</td>
               <td style="padding:8px;"><b>R$ ${(parseFloat(v.valorTotal) || 0).toFixed(2)}</b></td>
               <td style="padding:8px;">${badge}</td>
             </tr>
@@ -2463,7 +2518,7 @@ function renderRelatoriosSnacks() {
 
   const listaProd = Object.entries(porProduto).sort((a, b) => b[1].total - a[1].total);
   document.getElementById('relSnackProdutos').innerHTML = listaProd.length
-    ? `<table class="table" style="width:100%; border-collapse:collapse;"><thead><tr><th style="text-align:left; padding:8px;">Produto</th><th style="text-align:left; padding:8px;">Qtd Vendida</th><th style="text-align:left; padding:8px;">Valor Acumulado</th></tr></thead><tbody>${listaProd.map(([nome, info]) => `<tr style="border-top:1px solid #eee;"><td style="padding:8px;"><b>${nome}</b></td><td style="padding:8px;">${info.qtd}</td><td style="padding:8px;">R$ ${info.total.toFixed(2)}</td></tr>`).join('')}</tbody></table>`
+    ? `<table class="table" style="width:100%; border-collapse:collapse;"><thead><tr><th style="text-align:left; padding:8px;">Produto</th><th style="text-align:left; padding:8px;">Qtd Vendida</th><th style="text-align:left; padding:8px;">Valor Acumulado</th></tr></thead><tbody>${listaProd.map(([nome, info]) => `<tr style="border-top:1px solid #eee;"><td style="padding:8px;"><b>${escHtml(nome)}</b></td><td style="padding:8px;">${info.qtd}</td><td style="padding:8px;">R$ ${info.total.toFixed(2)}</td></tr>`).join('')}</tbody></table>`
     : '<p>Sem vendas para exibir no relatório.</p>';
 }
 </script>
@@ -2487,13 +2542,9 @@ const CONFIG_COMPROVANTE_HOTEL = {
 
 let cacheCheckinReservas = [];
 
+// Mesmo escape global definido no início do arquivo.
 function escHtmlCheckin(texto) {
-  return String(texto == null ? '' : texto)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  return escHtml(texto);
 }
 
 function formatarDataCheckinBR(valor) {
@@ -2578,7 +2629,7 @@ async function buscarCheckin() {
               Reserva #${escHtmlCheckin(r.id)}
             </span>
             <span style="margin-left: 4px; font-size: 12px; background: #eef2f7; color: #334155; padding: 2px 8px; border-radius: 12px;">
-              ${escHtmlCheckin(r.status || 'Reservado')}
+              ${escHtmlCheckin(normalizarStatus(r.status) || 'Reservado')}
             </span>
             <div style="font-size: 13px; color: #555; margin-top: 6px;">
               <b>Check-in:</b> ${escHtmlCheckin(formatarDataCheckinBR(r.checkin) || '—')} &nbsp;|&nbsp;
