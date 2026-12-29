@@ -1,6 +1,7 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
 const { normalizarStatus } = require('../lib/status');
+const { validarCheckin, responderErros } = require('../lib/validacao');
 
 function limparTexto(texto) {
   return String(texto || '')
@@ -112,9 +113,8 @@ module.exports = async (req, res) => {
     // ==========================================
     if (req.method === 'POST') {
       const body = req.body || {};
-      if (!body.id || !String(body.cpf || '').trim()) {
-        return res.status(400).json({ error: 'Informe o ID da reserva e o CPF.' });
-      }
+      const erros = validarCheckin(body);
+      if (erros.length) return responderErros(res, erros);
 
       const cpfFormatado = formatarCPF(body.cpf);
 

@@ -531,7 +531,7 @@ tr:hover td{background:#fafafa}
     <div class="form-footer">
       <button class="btn btn-secondary" onclick="limparFormulario()">Limpar</button>
       <div style="display:flex;gap:8px">
-        <button class="btn btn-primary" onclick="salvarReserva(event)">
+        <button class="btn btn-primary" id="btnConfirmarReserva" onclick="salvarReserva(event)">
           <i class="ti ti-check"></i> Confirmar Reserva
         </button>
       </div>
@@ -1163,7 +1163,19 @@ function loginComGoogle() {
 
   iniciarGoogle();
 });
+// Chave de idempotência do envio atual: gerada no primeiro clique e
+// reusada em clique duplo/retry, para o servidor reconhecer o mesmo
+// envio e não criar a reserva duas vezes. Limpa ao concluir/limpar.
+let chaveEnvioReserva = null;
+let salvandoReserva = false;
+
+function novaChaveEnvio() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'envio-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+}
+
 function limparFormulario() {
+  chaveEnvioReserva = null;
   document.getElementById('formReserva').reset();
   document.getElementById('nightsPill').innerHTML = '';
   document.getElementById('valorTotal').textContent = 'R$ —';
@@ -1171,6 +1183,19 @@ function limparFormulario() {
 
 async function salvarReserva(e) {
   if (e) e.preventDefault();
+  if (salvandoReserva) return; // clique duplo durante o envio
+  salvandoReserva = true;
+  const btnSalvar = document.getElementById('btnConfirmarReserva');
+  if (btnSalvar) btnSalvar.disabled = true;
+  try {
+    await enviarReserva();
+  } finally {
+    salvandoReserva = false;
+    if (btnSalvar) btnSalvar.disabled = false;
+  }
+}
+
+async function enviarReserva() {
 
   const hospede  = document.getElementById('hospede').value.trim();
   const telefone = document.getElementById('telefone').value.trim();
@@ -1243,6 +1268,7 @@ async function salvarReserva(e) {
     observacoes: observacoesFinal,
     telefone,
     cidade,
+    chaveIdempotencia: chaveEnvioReserva || (chaveEnvioReserva = novaChaveEnvio()),
   };
 
   try {
@@ -1264,7 +1290,7 @@ async function salvarReserva(e) {
       limparFormulario();
     } else {
   showToast(
-    'Erro ao salvar: ' + (data.details || data.error || 'Tente novamente'),
+    'Erro ao salvar: ' + (data.error || data.details || data.message || 'Tente novamente'),
     'error'
   );
   console.error('Erro detalhado:', data);

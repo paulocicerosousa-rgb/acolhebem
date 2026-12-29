@@ -1,5 +1,6 @@
 const { sheets } = require('./_sheets');
 const { aplicarCors, autenticar } = require('./_auth');
+const { gerarId, validarHospede, encontrarHospede, responderErros } = require('../lib/validacao');
 
 module.exports = async (req, res) => {
   aplicarCors(req, res, 'GET, POST, PUT, OPTIONS');
@@ -44,14 +45,32 @@ module.exports = async (req, res) => {
     // 2. CADASTRAR HÓSPEDE
     // ==========================================
     if (req.method === 'POST') {
-      const body = req.body;
+      const body = req.body || {};
+
+      const erros = validarHospede(body);
+      if (erros.length) return responderErros(res, erros);
 
       const resp = await sheets.spreadsheets.values.get({
         spreadsheetId: spreadsheetId,
-        range: 'Hospedes!A:A',
+        range: 'Hospedes!A:J',
       });
+      const existentes = (resp.data.values || []).slice(1);
 
-      const nextId = (resp.data.values || []).length;
+      // Mesma pessoa (telefone ou nome) não ganha um segundo cadastro.
+      const existenteIdx = encontrarHospede(existentes, {
+        nome: body.nome,
+        telefone: body.telefone
+      });
+      if (existenteIdx !== -1) {
+        return res.status(200).json({
+          success: true,
+          message: 'Hóspede já cadastrado.',
+          id: existentes[existenteIdx][0],
+          duplicado: true
+        });
+      }
+
+      const nextId = gerarId('H');
       const hoje = new Date().toLocaleDateString('pt-BR');
 
       const linha = [
@@ -76,7 +95,8 @@ module.exports = async (req, res) => {
 
       return res.status(201).json({
         success: true,
-        message: 'Hóspede cadastrado!'
+        message: 'Hóspede cadastrado!',
+        id: nextId
       });
     }
 
@@ -84,7 +104,13 @@ module.exports = async (req, res) => {
     // 3. EDITAR HÓSPEDE
     // ==========================================
     if (req.method === 'PUT') {
-      const body = req.body;
+      const body = req.body || {};
+
+      if (!String(body.id || '').trim()) {
+        return responderErros(res, [{ campo: 'id', mensagem: 'Informe o ID do hóspede.' }]);
+      }
+      const erros = validarHospede(body);
+      if (erros.length) return responderErros(res, erros);
 
       const response = await sheets.spreadsheets.values.get({
         spreadsheetId: spreadsheetId,
