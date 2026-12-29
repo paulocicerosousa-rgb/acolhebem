@@ -29,8 +29,32 @@ const CLIENT_ID_PADRAO =
 //   ALLOWED_ORIGINS=https://acolhebem-delta.vercel.app,http://localhost:3000
 const ORIGENS_PADRAO = ['https://acolhebem-delta.vercel.app'];
 
+// Normaliza o valor vindo da Vercel: espaços e aspas ao redor (erro
+// comum ao colar a variável) faziam a audience divergir do token e o
+// servidor recusava TODO login com 401, gerando loop de login no front.
+function normalizarClientId(valor) {
+  let texto = String(valor || '').trim();
+  while (
+    texto.length >= 2 &&
+    ((texto.startsWith('"') && texto.endsWith('"')) ||
+      (texto.startsWith("'") && texto.endsWith("'")))
+  ) {
+    texto = texto.slice(1, -1).trim();
+  }
+  return texto;
+}
+
+// Audiences aceitas: a variável da Vercel (normalizada) e o client ID
+// público que o front usa. Aceitar o padrão também evita que um valor
+// divergente na Vercel trave o hotel inteiro; os dois identificam o
+// mesmo aplicativo do AcolheBem.
+function clientIdsAceitos() {
+  const doAmbiente = normalizarClientId(process.env.GOOGLE_CLIENT_ID);
+  return [...new Set([doAmbiente, CLIENT_ID_PADRAO].filter(Boolean))];
+}
+
 function clientId() {
-  return process.env.GOOGLE_CLIENT_ID || CLIENT_ID_PADRAO;
+  return clientIdsAceitos()[0];
 }
 
 function origensPermitidas() {
@@ -60,7 +84,7 @@ async function verificarTokenComGoogle(token) {
   const cliente = new google.auth.OAuth2(clientId());
   const ticket = await cliente.verifyIdToken({
     idToken: token,
-    audience: clientId(),
+    audience: clientIdsAceitos(),
   });
   return ticket.getPayload();
 }
@@ -90,7 +114,9 @@ function criarAutenticador({ verificarToken, buscarPlanilha }) {
     try {
       payload = await verificarToken(token);
     } catch (erro) {
-      // Token inválido, expirado ou de outro aplicativo.
+      // Token inválido, expirado ou de outro aplicativo. Registra o
+      // motivo (sem o token) para diagnosticar audience divergente.
+      console.error('Falha ao verificar ID token:', erro && erro.message);
       res.status(401).json({
         success: false,
         error: 'Sessão expirada ou inválida. Faça login novamente.',
@@ -149,6 +175,7 @@ async function autenticar(req, res) {
 module.exports = {
   aplicarCors,
   autenticar,
+  clientIdsAceitos,
   criarAutenticador,
   extrairToken,
   origensPermitidas,
