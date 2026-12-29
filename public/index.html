@@ -972,6 +972,14 @@ let paginaAtual = 'nova-reserva';
 let sessaoAtiva = false;
 let pedindoLoginDeNovo = false;
 let timerRenovacao = null;
+// Trava anti-loop: conta expirações seguidas sem nenhuma chamada aceita
+// pelo servidor entre elas. A primeira pede login; se o token recém-
+// feito também for recusado, não adianta pedir login de novo — é erro
+// de configuração/verificação no servidor, e repetir vira o loop que
+// travou a recepção em 29/12. Qualquer resposta que não seja 401
+// zera a conta.
+let expiracoesSeguidas = 0;
+let renovacaoTentadaParaExp = null;
 
 function guardarTokenGoogle(token) {
   tokenGoogle = token || '';
@@ -1024,15 +1032,41 @@ function agendarRenovacaoSilenciosa() {
   const payload = lerPayloadToken(tokenGoogle);
   if (!payload || !payload.exp) return;
   const faltamMs = payload.exp * 1000 - Date.now() - 5 * 60 * 1000;
+  let esperaMs = faltamMs;
+  if (faltamMs <= 0) {
+    // Token a menos de 5 min de vencer: renova já, mas só uma vez por
+    // vencimento. Se o Google devolver o MESMO token, reagendar para
+    // 1 segundo criava um prompt atrás do outro (loop de login).
+    if (renovacaoTentadaParaExp === payload.exp) {
+      esperaMs = Math.max(payload.exp * 1000 - Date.now() - 30000, 60000);
+    } else {
+      renovacaoTentadaParaExp = payload.exp;
+      esperaMs = 1000;
+    }
+  }
   timerRenovacao = setTimeout(() => {
     if (sessaoAtiva) pedirPromptGoogle();
-  }, Math.max(faltamMs, 1000));
+  }, esperaMs);
 }
 
 function sessaoExpirou(mensagem) {
   // Várias chamadas podem receber 401 ao mesmo tempo: pede login uma
   // única vez, mantendo a tela atual atrás do login para voltar a ela.
   if (pedindoLoginDeNovo) return;
+  expiracoesSeguidas += 1;
+  if (expiracoesSeguidas >= 2) {
+    // O token recém-feito também foi recusado: pedir login de novo só
+    // repete o ciclo. Para aqui, mantém a tela aberta e avisa o erro
+    // real (provável GOOGLE_CLIENT_ID divergente na Vercel). Recarregar
+    // a página depois de corrigir a configuração volta a funcionar,
+    // porque o token guardado continua válido.
+    sessaoAtiva = false;
+    if (timerRenovacao) clearTimeout(timerRenovacao);
+    esconderTelaLogin();
+    showToast('O servidor recusou o login recém-feito. Confira a variável GOOGLE_CLIENT_ID na Vercel e recarregue a página.', 'error');
+    console.error('Login recusado pelo servidor após relogin:', mensagem || '401');
+    return;
+  }
   pedindoLoginDeNovo = true;
   sessaoAtiva = false;
   guardarTokenGoogle('');
@@ -1050,9 +1084,17 @@ async function apiFetch(url, opcoes = {}) {
   const tokenUsado = tokenGoogle;
   if (tokenUsado) headers['Authorization'] = 'Bearer ' + tokenUsado;
   const resp = await fetch(url, { ...opcoes, headers });
+  if (resp.status !== 401) expiracoesSeguidas = 0;
   // Só expira a sessão se o 401 for do token atual: uma chamada antiga
   // que responde 401 depois da renovação não pode derrubar o token novo.
-  if (resp.status === 401 && tokenUsado === tokenGoogle) sessaoExpirou();
+  if (resp.status === 401 && tokenUsado === tokenGoogle) {
+    let mensagemServidor = '';
+    try {
+      const corpo = await resp.clone().json();
+      mensagemServidor = (corpo && corpo.error) || '';
+    } catch (e) { /* sem corpo JSON: usa a mensagem padrão */ }
+    sessaoExpirou(mensagemServidor);
+  }
   if (resp.status === 403) {
     showToast('Este e-mail não está cadastrado no AcolheBem. Fale com o administrador.', 'error');
   }
@@ -1086,6 +1128,7 @@ function showPage(id) {
   // Carregador de cada tela, centralizado: vale para o clique no menu
   // e para o retorno do login, que recarrega a tela em que a pessoa
   // estava.
+  if (!sessaoAtiva) return;
   if (id === 'mapa') renderMapa();
   if (id === 'painel-reservas') carregarPainelReservas();
   if (id === 'hospedes') carregarHospedes();
@@ -1445,9 +1488,12 @@ document.addEventListener('DOMContentLoaded', () => {
   ci.addEventListener('change', upd);
   co.addEventListener('change', upd);
 
-  // Mapa inicial
-  renderMapa();
-  carregarGovernanca();
+  // Mapa inicial: só com sessão ativa. Sem login, chamar a API aqui
+  // gerava 401 na abertura e disparava pedido de login em duplicidade.
+  if (sessaoAtiva) {
+    renderMapa();
+    carregarGovernanca();
+  }
   document.getElementById('cafeData').value = hoje();
 
   // Atualiza nome do hotel
