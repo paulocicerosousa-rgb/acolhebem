@@ -162,5 +162,5 @@ test('tela tem movimento do dia com seletor, painéis e ação de marcar limpo',
   assert.ok(html.includes('Nenhum check-in para esta data.'));
   assert.ok(html.includes("marcarQuartoLimpo(${Number(item.quarto)}, 'movimento')"));
   assert.ok(html.includes('escHtml(item.hospede)'), 'nome do hóspede escapado');
-  assert.ok(html.includes('repeat(auto-fit,minmax(320px,1fr))'), 'painéis empilham no celular');
+  assert.ok(html.includes('gov-mov-grid') && html.includes('minmax(min(320px,100%),1fr)'), 'painéis empilham no celular sem estourar a largura');
 });

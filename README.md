@@ -73,3 +73,11 @@ npm test
   chegada, além das quantidades do dia — para a limpeza priorizar de
   manhã quem chega e ainda não está limpo. Cancelada/expirada/no-show
   não entram nas listas.
+- **Celular (responsivo)**: em telas de até 820px o menu lateral vira
+  gaveta aberta pelo botão na barra superior e fecha ao navegar;
+  formulários e grades empilham em uma coluna (resumos em duas),
+  tabelas rolam dentro do próprio componente, botões e campos têm
+  alvo de toque de pelo menos 44px e fonte de 16px nos campos (sem
+  zoom automático no iOS). No computador o layout não muda. O menu
+  também é navegável por teclado (foco visível, Enter/Espaço, Esc
+  fecha a gaveta).
