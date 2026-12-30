@@ -745,13 +745,21 @@ tr:hover td{background:#fafafa}
         <div><div class="topbar-title">Governança</div></div>
         <span class="badge badge-orange" id="govDataPill"></span>
       </div>
-      <button class="btn btn-secondary"><i class="ti ti-printer"></i> Imprimir</button>
+      <button class="btn btn-secondary" onclick="window.print()"><i class="ti ti-printer"></i> Imprimir</button>
     </div>
     <div class="cards-grid cards-4" style="padding:14px 24px;border-bottom:1px solid var(--border);background:#fff">
-      <div class="card card-red"><div class="card-label">Check-outs</div><div class="card-val" id="govCO">—</div><div class="card-sub">Saindo hoje</div></div>
-      <div class="card card-green"><div class="card-label">Check-ins</div><div class="card-val" id="govCI">—</div><div class="card-sub">Chegando hoje</div></div>
-      <div class="card card-orange"><div class="card-label">Já limpos</div><div class="card-val" id="govLimpos">0</div><div class="card-sub">Prontos</div></div>
-      <div class="card"><div class="card-label">Pendentes</div><div class="card-val" id="govPend">0</div><div class="card-sub">Aguardando</div></div>
+      <div class="card card-green"><div class="card-label">Limpos</div><div class="card-val" id="govLimpos">—</div><div class="card-sub">Prontos para entregar</div></div>
+      <div class="card card-red"><div class="card-label">Sujos</div><div class="card-val" id="govSujos">—</div><div class="card-sub">Aguardando limpeza</div></div>
+      <div class="card card-orange"><div class="card-label">Ocupados</div><div class="card-val" id="govOcupados">—</div><div class="card-sub">Com hóspede</div></div>
+      <div class="card"><div class="card-label">Chegadas hoje</div><div class="card-val" id="govChegadas">—</div><div class="card-sub">Reservas entrando hoje</div></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;padding:12px 24px 0">
+      <button class="btn btn-secondary" onclick="filtrarGovernanca('todos')">Todos</button>
+      <button class="btn btn-success" onclick="filtrarGovernanca('limpo')">Limpos</button>
+      <button class="btn btn-danger" onclick="filtrarGovernanca('sujo')">Sujos</button>
+      <button class="btn btn-secondary" onclick="filtrarGovernanca('ocupado')">Ocupados</button>
+      <button class="btn btn-secondary" onclick="filtrarGovernanca('sem-registro')">Sem registro</button>
+      <button class="btn btn-secondary" style="margin-left:auto" onclick="carregarGovernanca()"><i class="ti ti-refresh"></i> Atualizar</button>
     </div>
     <div class="content" id="govConteudo">
       <div class="loading"><i class="ti ti-tool"></i>Carregando dados de governança...</div>
@@ -1492,7 +1500,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // gerava 401 na abertura e disparava pedido de login em duplicidade.
   if (sessaoAtiva) {
     renderMapa();
-    carregarGovernanca();
+    // Governança só carrega ao abrir a tela: é a primeira utilização
+    // que cria a aba de limpezas na planilha do hotel.
   }
   document.getElementById('cafeData').value = hoje();
 
@@ -1861,141 +1870,158 @@ async function carregarProjecao7Dias() {
 function imprimirCafe() { window.print(); }
 
 // ===== GOVERNANÇA =====
-let limpezaState = {};
+// Comunicação entre limpeza e recepção: o quarto fica sujo sozinho
+// quando a reserva acaba (check-out); ao arrumar, a pessoa da limpeza
+// marca o quarto como limpo escolhendo a configuração da arrumação, e
+// a recepção vê na hora quais estão limpos, sujos ou ocupados e em que
+// arrumação cada limpo está pronto. O estado vem da API
+// (/api/governanca) e fica gravado na planilha: recarregar a página ou
+// outra pessoa logada vê a mesma coisa, com quem marcou e a hora.
+const GOV_CONFIGURACOES = [
+  '1 solteiro', '2 solteiros', '3 solteiros', '4 solteiros',
+  '5 solteiros', '6 solteiros', '1 casal', '2 casais',
+  '1 casal e 1 solteiro', '1 casal e 2 solteiros', '1 casal e 3 solteiros'
+];
+let govQuartos = [];
+let govFiltro = 'todos';
+
+function govFormatarQuando(quando) {
+  if (!quando) return '';
+  const d = new Date(quando);
+  if (isNaN(d.getTime())) return String(quando);
+  return d.toLocaleString('pt-BR', {
+    timeZone: 'America/Fortaleza',
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
+  });
+}
 
 async function carregarGovernanca() {
-  const hoje_str = hoje();
-  const dt = new Date(hoje_str + 'T12:00:00');
+  const dt = new Date(hoje() + 'T12:00:00');
   const dias = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
   const meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   document.getElementById('govDataPill').textContent = `${dias[dt.getDay()]}, ${dt.getDate()} de ${meses[dt.getMonth()]}`;
 
   try {
-    const resp = await apiFetch(API + '/api/reservas', {
-  headers: {
-  }
-});
+    const resp = await apiFetch(API + '/api/governanca');
     const data = await resp.json();
-    if (!data.success) throw new Error();
-
-    const reservas = data.data;
-    const todayBR = `${String(dt.getDate()).padStart(2,'0')}/${String(dt.getMonth()+1).padStart(2,'0')}/${dt.getFullYear()}`;
-
-    const checkouts = reservas.filter(r => r.checkout === todayBR && statusAtivo(r.status));
-    const checkins  = reservas.filter(r => r.checkin  === todayBR && statusAtivo(r.status));
-
-    document.getElementById('govCO').textContent = checkouts.length;
-    document.getElementById('govCI').textContent = checkins.length;
-
-    limpezaState = {};
-    checkouts.forEach(r => limpezaState[r.quarto] = 'pendente');
-    updateGovStats();
-
-    let html = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">';
-
-    // CHECKOUTS
-    html += `<div class="form-section">
-      <div class="form-section-header" style="background:#ffebee">
-        <i class="ti ti-logout" style="color:var(--red)"></i>
-        <span class="form-section-title" style="color:var(--red)">Check-outs (${checkouts.length})</span>
-      </div>
-      <div>`;
-    if (checkouts.length === 0) {
-      html += '<div style="padding:16px;text-align:center;color:var(--text2)">Nenhum check-out hoje</div>';
-    } else {
-      for (const r of checkouts) {
-        html += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)">
-          <div style="width:32px;height:32px;background:#ffebee;border-radius:66px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--red);flex-shrink:0">${escHtml(r.quarto)}</div>
-          <div style="flex:1">
-            <div style="font-size:12px;font-weight:500">${escHtml(r.hospede)}</div>
-            <div style="font-size:11px;color:var(--text2)">${escHtml(r.tipoCama || '—')} · ${escHtml(r.adultos || 0)} adulto${r.adultos != 1 ? 's' : ''}</div>
-          </div>
-          <span style="font-size:11px;color:var(--red);font-weight:500">Saindo</span>
-        </div>`;
-      }
-    }
-    html += '</div></div>';
-
-    // CHECKINS
-    html += `<div class="form-section">
-      <div class="form-section-header" style="background:#e8f5e9">
-        <i class="ti ti-login" style="color:var(--green)"></i>
-        <span class="form-section-title" style="color:var(--green)">Check-ins (${checkins.length})</span>
-      </div>
-      <div>`;
-    if (checkins.length === 0) {
-      html += '<div style="padding:16px;text-align:center;color:var(--text2)">Nenhum check-in hoje</div>';
-    } else {
-      for (const r of checkins) {
-        html += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)">
-          <div style="width:32px;height:32px;background:#e8f5e9;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--green);flex-shrink:0">${escHtml(r.quarto)}</div>
-          <div style="flex:1">
-            <div style="font-size:12px;font-weight:500">${escHtml(r.hospede)}</div>
-            <div style="font-size:11px;color:var(--text2)">${escHtml(r.tipoCama || '—')} · até ${escHtml(r.checkout)}</div>
-          </div>
-          <span style="font-size:11px;color:var(--green);font-weight:500">Chegando</span>
-        </div>`;
-      }
-    }
-    html += '</div></div>';
-    html += '</div>';
-
-    // LIMPEZA
-    html += `<div class="form-section" style="margin-top:14px">
-      <div class="form-section-header" style="background:#fff8e1">
-        <i class="ti ti-brush" style="color:#f57f17"></i>
-        <span class="form-section-title" style="color:#f57f17">Controle de Limpeza</span>
-        <span class="badge" style="background:#fff9c4;color:#f57f17;margin-left:auto" id="limpBadge">${checkouts.length} pendentes</span>
-      </div>
-      <div id="limpList">`;
-
-    if (checkouts.length === 0) {
-      html += '<div style="padding:16px;text-align:center;color:var(--text2)">Nenhum quarto para limpar hoje</div>';
-    } else {
-      for (const r of checkouts) {
-        html += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)" id="lrow-${escHtml(r.quarto)}">
-          <div style="width:32px;height:32px;background:#fff8e1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#f57f17;flex-shrink:0" id="ldot-${escHtml(r.quarto)}">${escHtml(r.quarto)}</div>
-          <div style="flex:1">
-            <div style="font-size:12px;font-weight:500" id="lname-${escHtml(r.quarto)}">${escHtml(r.hospede)}</div>
-            <div style="font-size:11px;color:var(--text2)">${escHtml(r.tipoCama || '—')} · Recolher enxoval</div>
-          </div>
-          <button class="btn btn-danger" style="font-size:12px" id="lbtn-${escHtml(r.quarto)}" onclick="toggleLimpeza('${escHtml(r.quarto)}',${checkouts.length})">⏳ Pendente</button>
-        </div>`;
-      }
-    }
-    html += '</div></div>';
-
-    document.getElementById('govConteudo').innerHTML = html;
-
-  } catch(e) {
-    document.getElementById('govConteudo').innerHTML = '<div class="loading"><i class="ti ti-alert-circle"></i>Erro ao carregar governança</div>';
+    if (!data.success) throw new Error(data.error || 'Erro ao carregar governança');
+    govQuartos = data.data.quartos || [];
+    renderGovernanca(data.data.resumo);
+  } catch (e) {
+    document.getElementById('govConteudo').innerHTML =
+      `<div class="loading"><i class="ti ti-alert-circle"></i>${escHtml(e.message || 'Erro ao carregar governança')}</div>`;
     console.error(e);
   }
 }
 
-function toggleLimpeza(quarto, total) {
-  limpezaState[quarto] = limpezaState[quarto] === 'limpo' ? 'pendente' : 'limpo';
-  const isLimpo = limpezaState[quarto] === 'limpo';
-  const dot  = document.getElementById('ldot-' + quarto);
-  const name = document.getElementById('lname-' + quarto);
-  const btn  = document.getElementById('lbtn-' + quarto);
-  dot.style.background  = isLimpo ? '#e8f5e9' : '#fff8e1';
-  dot.style.color       = isLimpo ? 'var(--green)' : '#f57f17';
-  name.style.textDecoration = isLimpo ? 'line-through' : 'none';
-  name.style.color          = isLimpo ? 'var(--text2)' : 'var(--text)';
-  btn.className = 'btn ' + (isLimpo ? 'btn-success' : 'btn-danger');
-  btn.style.fontSize = '12px';
-  btn.textContent = isLimpo ? '✓ Limpo' : '⏳ Pendente';
-  updateGovStats();
-  const pend = Object.values(limpezaState).filter(v => v === 'pendente').length;
-  document.getElementById('limpBadge').textContent = pend + ' pendente' + (pend !== 1 ? 's' : '');
+function filtrarGovernanca(filtro) {
+  govFiltro = filtro;
+  renderGovernanca();
 }
 
-function updateGovStats() {
-  const limpos = Object.values(limpezaState).filter(v => v === 'limpo').length;
-  const pend   = Object.values(limpezaState).filter(v => v === 'pendente').length;
-  document.getElementById('govLimpos').textContent = limpos;
-  document.getElementById('govPend').textContent   = pend;
+function renderGovernanca(resumo) {
+  if (!resumo) {
+    resumo = { limpos: 0, sujos: 0, ocupados: 0, semRegistro: 0, chegadasHoje: 0 };
+    govQuartos.forEach(q => {
+      if (q.estado === 'limpo') resumo.limpos++;
+      else if (q.estado === 'sujo') resumo.sujos++;
+      else if (q.estado === 'ocupado') resumo.ocupados++;
+      else resumo.semRegistro++;
+      if (q.chegadaHoje) resumo.chegadasHoje++;
+    });
+  }
+  document.getElementById('govLimpos').textContent = resumo.limpos;
+  document.getElementById('govSujos').textContent = resumo.sujos;
+  document.getElementById('govOcupados').textContent = resumo.ocupados;
+  document.getElementById('govChegadas').textContent = resumo.chegadasHoje;
+
+  const visiveis = govQuartos.filter(q => govFiltro === 'todos' || q.estado === govFiltro);
+  if (visiveis.length === 0) {
+    document.getElementById('govConteudo').innerHTML =
+      '<div class="loading">Nenhum quarto neste filtro.</div>';
+    return;
+  }
+
+  const cores = {
+    'limpo':        { fundo: '#e8f5e9', borda: '#a5d6a7', texto: 'var(--green)', rotulo: '✓ Limpo' },
+    'sujo':         { fundo: '#ffebee', borda: '#ffcdd2', texto: 'var(--red)',   rotulo: '🧹 Sujo' },
+    'ocupado':      { fundo: '#fff8e1', borda: '#ffe082', texto: '#f57f17',      rotulo: '🛏️ Ocupado' },
+    'sem-registro': { fundo: '#f5f5f5', borda: 'var(--border)', texto: 'var(--text2)', rotulo: 'Sem registro' }
+  };
+
+  let html = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">';
+  for (const q of visiveis) {
+    const cor = cores[q.estado] || cores['sem-registro'];
+    html += `<div style="background:${cor.fundo};border:1px solid ${cor.borda};border-radius:10px;padding:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:18px;font-weight:700">Quarto ${escHtml(q.quarto)}</div>
+        <span class="badge" style="background:#fff;color:${cor.texto}">${cor.rotulo}</span>
+      </div>`;
+
+    if (q.estado === 'limpo' && q.limpeza) {
+      html += `<div style="font-size:14px;font-weight:600;margin-top:8px">🛏️ ${escHtml(q.limpeza.configuracao)}</div>
+        <div style="font-size:11px;color:var(--text2);margin-top:2px">Arrumado por ${escHtml(q.limpeza.quem || '—')} · ${escHtml(govFormatarQuando(q.limpeza.quando))}</div>`;
+    }
+    if (q.estado === 'sujo' && q.ultimoCheckout) {
+      html += `<div style="font-size:12px;margin-top:8px">Check-out de ${escHtml(q.ultimoCheckout.hospede)} em ${escHtml(q.ultimoCheckout.data)}</div>`;
+    }
+    if (q.estado === 'ocupado') {
+      html += `<div style="font-size:12px;margin-top:8px">${escHtml(q.hospedeAtual || '')} · sai em ${escHtml(q.checkoutAtual || '')}</div>`;
+    }
+    if (q.estado === 'sem-registro') {
+      html += '<div style="font-size:12px;color:var(--text2);margin-top:8px">Sem check-out nem limpeza registrada. Arrumou? Marque abaixo para a recepção saber.</div>';
+    }
+    if (q.chegadaHoje) {
+      html += `<div style="font-size:12px;font-weight:600;color:var(--orange);margin-top:8px">⚠️ Chegada hoje: ${escHtml(q.chegadaHoje.hospede)}</div>`;
+    } else if (q.proximaChegada && q.estado !== 'ocupado') {
+      html += `<div style="font-size:11px;color:var(--text2);margin-top:8px">Próxima chegada: ${escHtml(q.proximaChegada.checkin)} · ${escHtml(q.proximaChegada.hospede)}</div>`;
+    }
+
+    if (q.estado !== 'ocupado') {
+      const atual = q.limpeza ? q.limpeza.configuracao : '';
+      const opcoes = GOV_CONFIGURACOES.map(c =>
+        `<option value="${escHtml(c)}"${c === atual ? ' selected' : ''}>${escHtml(c)}</option>`).join('');
+      html += `<div class="field" style="margin-top:10px">
+          <select id="govConfig-${escHtml(q.quarto)}" aria-label="Configuração da arrumação do quarto ${escHtml(q.quarto)}">
+            <option value="">Configuração da arrumação…</option>${opcoes}
+          </select>
+        </div>
+        <button class="btn btn-success" style="margin-top:8px;width:100%;justify-content:center" id="govBtn-${escHtml(q.quarto)}" onclick="marcarQuartoLimpo(${Number(q.quarto)})">
+          ${q.estado === 'limpo' ? 'Atualizar arrumação' : '✓ Marcar como limpo'}
+        </button>`;
+    }
+    html += '</div>';
+  }
+  html += '</div>';
+  document.getElementById('govConteudo').innerHTML = html;
+}
+
+async function marcarQuartoLimpo(quarto) {
+  const seletor = document.getElementById('govConfig-' + quarto);
+  const configuracao = seletor ? seletor.value : '';
+  if (!configuracao) {
+    showToast('Escolha a configuração da arrumação do quarto ' + quarto + '.', 'error');
+    if (seletor) seletor.focus();
+    return;
+  }
+  const btn = document.getElementById('govBtn-' + quarto);
+  if (btn) { btn.disabled = true; btn.textContent = 'Gravando…'; }
+  try {
+    const resp = await apiFetch(API + '/api/governanca', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quarto, configuracao })
+    });
+    const data = await resp.json();
+    if (!data.success) throw new Error(data.error || 'Erro ao registrar a limpeza.');
+    govQuartos = data.data.quartos || govQuartos;
+    renderGovernanca(data.data.resumo);
+    showToast(data.message || ('Quarto ' + quarto + ' marcado como limpo.'));
+  } catch (e) {
+    showToast(e.message || 'Erro ao registrar a limpeza.', 'error');
+    renderGovernanca();
+    console.error(e);
+  }
 }
 
 // Fechar modal clicando fora

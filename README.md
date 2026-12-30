@@ -54,3 +54,14 @@ npm test
 - **IDs** de reservas e hóspedes novos são únicos e legíveis
   (`R-AAMMDDHHMMSS-XXXXXX`, `H-...`), gerados no servidor — não mais
   por contagem de linhas. IDs antigos não mudam.
+- **Governança** (`api/governanca.js`, `lib/governanca.js`): o quarto
+  fica sujo automaticamente quando a reserva ativa termina
+  (check-out) e não há limpeza registrada depois dele. Ao arrumar, a
+  pessoa da limpeza marca o quarto como limpo informando a
+  configuração da arrumação — lista fechada: 1 a 6 solteiros, 1 casal,
+  2 casais, 1 casal com 1, 2 ou 3 solteiros. Os registros ficam na aba
+  própria `Governanca_Limpezas` (ID, quarto, configuração, quem,
+  quando, check-out e reserva de referência), criada com cabeçalho na
+  primeira utilização da tela; a aba manual antiga `Governança` não é
+  tocada. Quarto ocupado não aceita marcação de limpeza (`409`) e
+  configuração fora da lista é recusada (`400`).
