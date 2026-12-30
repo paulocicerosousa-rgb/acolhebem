@@ -1,5 +1,5 @@
 const { aplicarCors, autenticar } = require('./_auth');
-const { gerarId, parseNumero, responderErros } = require('../lib/validacao');
+const { gerarId, parseData, parseNumero, responderErros, texto } = require('../lib/validacao');
 const {
   CONFIGURACOES,
   ABA_LIMPEZAS,
@@ -8,6 +8,7 @@ const {
   validarLimpeza,
   hojeNoHotel,
   derivarEstadosQuartos,
+  derivarMovimentoDia,
   resumirEstados,
 } = require('../lib/governanca');
 
@@ -83,6 +84,17 @@ function criarHandler({ sheets, autenticarFn, agora } = {}) {
       // 1. ESTADO DOS QUARTOS (GET)
       // ==========================================
       if (req.method === 'GET') {
+        // Movimento do dia: ?data=aaaa-mm-dd (ou dd/mm/aaaa); sem o
+        // parâmetro, hoje no fuso do hotel. Data inválida é 400
+        // indicando o campo, sem ler a planilha.
+        const dataInformada = texto(req.query && req.query.data);
+        const dataMovimento = dataInformada ? parseData(dataInformada) : hoje;
+        if (!dataMovimento) {
+          return responderErros(res, [{
+            campo: 'data',
+            mensagem: 'Informe uma data válida para o movimento do dia.',
+          }]);
+        }
         const [reservas, limpezas] = await Promise.all([
           lerReservas(sheets, spreadsheetId),
           lerLimpezas(sheets, spreadsheetId),
@@ -94,6 +106,7 @@ function criarHandler({ sheets, autenticarFn, agora } = {}) {
             quartos,
             resumo: resumirEstados(quartos),
             configuracoes: CONFIGURACOES,
+            movimento: derivarMovimentoDia(reservas, limpezas, dataMovimento, hoje),
           },
         });
       }

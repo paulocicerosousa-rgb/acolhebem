@@ -753,6 +753,19 @@ tr:hover td{background:#fafafa}
       <div class="card card-orange"><div class="card-label">Ocupados</div><div class="card-val" id="govOcupados">—</div><div class="card-sub">Com hóspede</div></div>
       <div class="card"><div class="card-label">Chegadas hoje</div><div class="card-val" id="govChegadas">—</div><div class="card-sub">Reservas entrando hoje</div></div>
     </div>
+    <div style="padding:14px 24px 0">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="font-size:16px;font-weight:700">Movimento do dia</div>
+        <button class="btn btn-secondary" onclick="mudarDataMovimentoGovernanca(-1)" aria-label="Dia anterior">‹</button>
+        <input type="date" id="govMovimentoData" style="width:180px" onchange="carregarGovernanca(this.value)" aria-label="Data do movimento">
+        <button class="btn btn-secondary" onclick="mudarDataMovimentoGovernanca(1)" aria-label="Próximo dia">›</button>
+        <button class="btn btn-secondary" onclick="carregarGovernanca()">Hoje</button>
+        <span id="govMovimentoResumo" style="font-size:13px;color:var(--text2)"></span>
+      </div>
+      <div id="govMovimento" style="margin-top:12px">
+        <div class="loading">Carregando check-ins e check-outs do dia...</div>
+      </div>
+    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;padding:12px 24px 0">
       <button class="btn btn-secondary" onclick="filtrarGovernanca('todos')">Todos</button>
       <button class="btn btn-success" onclick="filtrarGovernanca('limpo')">Limpos</button>
@@ -1884,6 +1897,8 @@ const GOV_CONFIGURACOES = [
 ];
 let govQuartos = [];
 let govFiltro = 'todos';
+let govMovimento = null;
+let govDataMovimento = '';
 
 function govFormatarQuando(quando) {
   if (!quando) return '';
@@ -1895,23 +1910,125 @@ function govFormatarQuando(quando) {
   });
 }
 
-async function carregarGovernanca() {
+async function carregarGovernanca(dataISO) {
   const dt = new Date(hoje() + 'T12:00:00');
   const dias = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
   const meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   document.getElementById('govDataPill').textContent = `${dias[dt.getDay()]}, ${dt.getDate()} de ${meses[dt.getMonth()]}`;
 
   try {
-    const resp = await apiFetch(API + '/api/governanca');
+    const consulta = dataISO ? ('?data=' + encodeURIComponent(dataISO)) : '';
+    const resp = await apiFetch(API + '/api/governanca' + consulta);
     const data = await resp.json();
     if (!data.success) throw new Error(data.error || 'Erro ao carregar governança');
     govQuartos = data.data.quartos || [];
+    govMovimento = data.data.movimento || null;
+    govDataMovimento = govMovimento ? govMovimento.data : (dataISO || hoje());
+    const campoData = document.getElementById('govMovimentoData');
+    if (campoData) campoData.value = govDataMovimento;
     renderGovernanca(data.data.resumo);
+    renderMovimentoGovernanca();
   } catch (e) {
     document.getElementById('govConteudo').innerHTML =
       `<div class="loading"><i class="ti ti-alert-circle"></i>${escHtml(e.message || 'Erro ao carregar governança')}</div>`;
     console.error(e);
   }
+}
+
+
+function mudarDataMovimentoGovernanca(delta) {
+  const base = govDataMovimento || hoje();
+  const dt = new Date(base + 'T12:00:00');
+  dt.setDate(dt.getDate() + delta);
+  const iso = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+  carregarGovernanca(iso);
+}
+
+function govPessoas(item) {
+  const partes = [];
+  if (item.adultos !== '' && item.adultos != null) partes.push(escHtml(item.adultos) + ' adulto(s)');
+  if (item.criancas !== '' && item.criancas != null) partes.push(escHtml(item.criancas) + ' criança(s)');
+  return partes.length ? partes.join(' · ') : '—';
+}
+
+// Movimento do dia: check-outs (recolher enxoval, ficarão sujos) e
+// check-ins (preparar quartos) da data escolhida, para a pessoa da
+// limpeza saber de manhã o que limpar e o que vai ficar sujo.
+function renderMovimentoGovernanca() {
+  const caixa = document.getElementById('govMovimento');
+  const resumoEl = document.getElementById('govMovimentoResumo');
+  if (!caixa) return;
+  if (!govMovimento) {
+    caixa.innerHTML = '<div class="loading">Sem movimento carregado.</div>';
+    if (resumoEl) resumoEl.textContent = '';
+    return;
+  }
+  const r = govMovimento.resumo || {};
+  if (resumoEl) {
+    resumoEl.textContent = govMovimento.dataBR + ' · ' + (r.totalCheckins || 0) + ' check-in(s) · ' +
+      (r.totalCheckouts || 0) + ' check-out(s) · ' +
+      (r.chegadasPrecisandoLimpeza || 0) + ' chegada(s) precisando de limpeza';
+  }
+  const rotulos = {
+    'limpo': '✓ Limpo', 'sujo': '🧹 Sujo',
+    'ocupado': '🛏️ Ocupado', 'sem-registro': 'Sem registro'
+  };
+  const coresEstado = {
+    'limpo': 'var(--green)', 'sujo': 'var(--red)',
+    'ocupado': '#f57f17', 'sem-registro': 'var(--text2)'
+  };
+
+  let saidas = '';
+  if (!govMovimento.checkouts.length) {
+    saidas = '<div style="padding:12px;color:var(--text2)">Nenhum check-out para esta data.</div>';
+  } else {
+    for (const item of govMovimento.checkouts) {
+      saidas += `<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 12px;border-top:1px solid var(--border)">
+        <div><strong>Quarto ${escHtml(item.quarto)}</strong> · ${escHtml(item.hospede)}
+          <div style="font-size:11px;color:var(--text2)">${govPessoas(item)} · entrou em ${escHtml(item.checkin)}</div></div>
+        <span class="badge" style="background:#ffebee;color:var(--red);height:fit-content">Ficará sujo</span>
+      </div>`;
+    }
+  }
+
+  let chegadas = '';
+  if (!govMovimento.checkins.length) {
+    chegadas = '<div style="padding:12px;color:var(--text2)">Nenhum check-in para esta data.</div>';
+  } else {
+    for (const item of govMovimento.checkins) {
+      const estado = item.estadoLimpeza || 'sem-registro';
+      chegadas += `<div style="padding:10px 12px;border-top:1px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;gap:8px">
+          <div><strong>Quarto ${escHtml(item.quarto)}</strong> · ${escHtml(item.hospede)}
+            <div style="font-size:11px;color:var(--text2)">${govPessoas(item)} · sai em ${escHtml(item.checkout)}</div></div>
+          <span class="badge" style="background:#fff;color:${coresEstado[estado] || coresEstado['sem-registro']};height:fit-content">${rotulos[estado] || escHtml(estado)}${estado === 'limpo' && item.configuracao ? ' · ' + escHtml(item.configuracao) : ''}</span>
+        </div>`;
+      if (estado === 'sujo' || estado === 'sem-registro') {
+        const opcoes = GOV_CONFIGURACOES.map(c =>
+          `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+        chegadas += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <select id="govMovConfig-${escHtml(item.quarto)}" aria-label="Configuração da arrumação do quarto ${escHtml(item.quarto)}" style="flex:1;min-width:180px">
+              <option value="">Configuração da arrumação…</option>${opcoes}
+            </select>
+            <button class="btn btn-success" id="govMovBtn-${escHtml(item.quarto)}" onclick="marcarQuartoLimpo(${Number(item.quarto)}, 'movimento')">✓ Marcar como limpo</button>
+          </div>`;
+      } else if (estado === 'ocupado') {
+        chegadas += '<div style="font-size:11px;color:var(--text2);margin-top:6px">Aguardando o check-out para limpar e preparar.</div>';
+      }
+      chegadas += '</div>';
+    }
+  }
+
+  caixa.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px">
+    <div style="background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden">
+      <div style="background:#ffebee;padding:10px 12px;font-weight:700">🔴 CHECK-OUTS (Recolher Enxoval) · ${escHtml(r.totalCheckouts || 0)}</div>
+      ${saidas}
+    </div>
+    <div style="background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden">
+      <div style="background:#e8f5e9;padding:10px 12px;font-weight:700">🟢 CHECK-INS (Preparar quartos) · ${escHtml(r.totalCheckins || 0)}</div>
+      ${chegadas}
+    </div>
+  </div>`;
 }
 
 function filtrarGovernanca(filtro) {
@@ -1996,15 +2113,16 @@ function renderGovernanca(resumo) {
   document.getElementById('govConteudo').innerHTML = html;
 }
 
-async function marcarQuartoLimpo(quarto) {
-  const seletor = document.getElementById('govConfig-' + quarto);
+async function marcarQuartoLimpo(quarto, origem) {
+  const prefixo = origem === 'movimento' ? 'govMovConfig-' : 'govConfig-';
+  const seletor = document.getElementById(prefixo + quarto);
   const configuracao = seletor ? seletor.value : '';
   if (!configuracao) {
     showToast('Escolha a configuração da arrumação do quarto ' + quarto + '.', 'error');
     if (seletor) seletor.focus();
     return;
   }
-  const btn = document.getElementById('govBtn-' + quarto);
+  const btn = document.getElementById((origem === 'movimento' ? 'govMovBtn-' : 'govBtn-') + quarto);
   if (btn) { btn.disabled = true; btn.textContent = 'Gravando…'; }
   try {
     const resp = await apiFetch(API + '/api/governanca', {
@@ -2015,8 +2133,8 @@ async function marcarQuartoLimpo(quarto) {
     const data = await resp.json();
     if (!data.success) throw new Error(data.error || 'Erro ao registrar a limpeza.');
     govQuartos = data.data.quartos || govQuartos;
-    renderGovernanca(data.data.resumo);
     showToast(data.message || ('Quarto ' + quarto + ' marcado como limpo.'));
+    await carregarGovernanca(govDataMovimento || undefined);
   } catch (e) {
     showToast(e.message || 'Erro ao registrar a limpeza.', 'error');
     renderGovernanca();
