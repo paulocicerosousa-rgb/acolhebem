@@ -216,7 +216,7 @@ test('POST recusa configuração fora da lista (400) e quarto ocupado (409), sem
 
 test('tela de Governança mostra estados, configuração, filtro e grava pela API', () => {
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(html.includes("apiFetch(API + '/api/governanca')"), 'tela lê o estado da API');
+  assert.ok(html.includes("apiFetch(API + '/api/governanca' + consulta)"), 'tela lê o estado e o movimento da API');
   assert.ok(html.includes("apiFetch(API + '/api/governanca', {"), 'tela grava pela API');
   for (const configuracao of CONFIGURACOES) {
     assert.ok(html.includes(`'${configuracao}'`), `opção na tela: ${configuracao}`);

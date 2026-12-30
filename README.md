@@ -64,4 +64,12 @@ npm test
   quando, check-out e reserva de referência), criada com cabeçalho na
   primeira utilização da tela; a aba manual antiga `Governança` não é
   tocada. Quarto ocupado não aceita marcação de limpeza (`409`) e
-  configuração fora da lista é recusada (`400`).
+  configuração fora da lista é recusada (`400`). A seção **Movimento
+  do dia** mostra, para a data escolhida (`GET /api/governanca?data=
+  aaaa-mm-dd`, padrão hoje em America/Fortaleza, data inválida `400`
+  no campo `data`), os check-outs do dia (recolher enxoval; ficarão
+  sujos) e os check-ins do dia (preparar quartos) com quarto, hóspede,
+  adultos, crianças e o estado atual de limpeza de cada quarto de
+  chegada, além das quantidades do dia — para a limpeza priorizar de
+  manhã quem chega e ainda não está limpo. Cancelada/expirada/no-show
+  não entram nas listas.
